@@ -1394,25 +1394,38 @@ type ReportCardView struct {
 	MaxHikeText   string
 }
 
+// ReportMethodologyCard documents one statistical standard or metric rule on /reports
+// (月度报告页的单项统计口径与指标说明卡片)
+type ReportMethodologyCard struct {
+	Badge string
+	Title string
+	Body  string
+}
+
 // ReportsPageData drives templates/reports.html
 // (月度调价观察报告列表页渲染数据)
 type ReportsPageData struct {
-	IsEN              bool
-	BreadcrumbAria    string
-	BreadcrumbHome    string
-	BreadcrumbCurrent string
-	H1                string
-	AnswerCapsule     string
-	MetaBadges        []BadgeItem
-	EmptyTitle        string
-	EmptyBody         string
-	EmptyCTALabel     string
-	EmptyCTAHref      string
-	ReadMoreLabel     string
-	SitesMetricLabel  string
-	ZeroMetricLabel   string
-	EventsMetricLabel string
-	Reports           []ReportCardView
+	IsEN                 bool
+	BreadcrumbAria       string
+	BreadcrumbHome       string
+	BreadcrumbCurrent    string
+	H1                   string
+	AnswerCapsule        string
+	MetaBadges           []BadgeItem
+	EmptyTitle           string
+	EmptyBody            string
+	EmptyCTALabel        string
+	EmptyCTAHref         string
+	ReadMoreLabel        string
+	SitesMetricLabel     string
+	ZeroMetricLabel      string
+	EventsMetricLabel    string
+	Reports              []ReportCardView
+	MethodologyHeading   string
+	MethodologyLead      string
+	MethodologyCards     []ReportMethodologyCard
+	MethodologyNoteTitle string
+	MethodologyNoteBody  string
 }
 
 func buildReportsPageData(reports []PublicReportSummary, isEN bool) *ReportsPageData {
@@ -1479,6 +1492,32 @@ func buildReportsPageData(reports []PublicReportSummary, isEN bool) *ReportsPage
 			ZeroMetricLabel:   "Zero-Hike Rate",
 			EventsMetricLabel: "Recorded Events",
 			Reports:           cards,
+			MethodologyHeading: "Monthly Observation Methodology & Metric Definitions",
+			MethodologyLead:    "Every monthly report is computed strictly from verifiable keyless records in the public observation pool using deterministic integer math, with zero subjective scores or paid rankings.",
+			MethodologyCards: []ReportMethodologyCard{
+				{
+					Badge: "01 · Reporting Period",
+					Title: "Calendar Month & Asia/Shanghai Cutover",
+					Body:  "Each issue covers one complete natural calendar month aligned to Asia/Shanghai (UTC+8, 00:00 CST daily cutover). The public observation pool probes eligible relays on an isolated 6-hour low-frequency schedule, strictly separated from private monitored accounts.",
+				},
+				{
+					Badge: "02 · Core Metrics",
+					Title: "Hikes, Drops, Renames & Group Removals",
+					Body:  "All ratios use exact int64 micro-ratios (1.00× = 1,000,000) and basis-point deltas (+1.00% = +100 bps) with zero floating-point drift. Reports track zero-hike stability rates, upward magnitude bands (< +15%, +15%–+50%, ≥ +50%), price drops, Sub2API group_id renames, and New API group disappearances.",
+				},
+				{
+					Badge: "03 · 3-Day Gate",
+					Title: "Public Pool Inclusion & Noise Filtering",
+					Body:  "To prevent thin records and one-off test hosts from distorting statistics, relays enter indexable public archives and monthly aggregation only after reaching at least 3 observed days (or official self-verification). Appealed or takedown hosts return HTTP 410 Gone and are excluded.",
+				},
+				{
+					Badge: "04 · Provenance",
+					Title: "Immutable Daily Snapshots & Keyless Audit",
+					Body:  "Every recorded adjustment traces back to timestamped keyless daily snapshots on /en/site/{host} and immutable check proofs on /en/r/{id} (with 10-minute content-hash deduplication). Zero API keys, tokens, or cookies are ever collected.",
+				},
+			},
+			MethodologyNoteTitle: "Neutrality & Verification: ",
+			MethodologyNoteBody:  "Monthly aggregates are anonymized across the public pool without individual brand rankings. You can inspect live group multipliers or trigger an on-demand keyless recheck anytime in the Public Directory.",
 		}
 	}
 
@@ -1503,6 +1542,32 @@ func buildReportsPageData(reports []PublicReportSummary, isEN bool) *ReportsPage
 		ZeroMetricLabel:   "零涨价占比",
 		EventsMetricLabel: "有效变动事件",
 		Reports:           cards,
+		MethodologyHeading: "月度观察报告统计口径与指标说明",
+		MethodologyLead:    "全部月度报告均由公开观察池的真实免 Key 采样记录自动汇总生成，坚持全整数精确核算与中立客观留痕，不做主观打分或付费排序。",
+		MethodologyCards: []ReportMethodologyCard{
+			{
+				Badge: "01 · 统计周期",
+				Title: "完整自然月与北京时间切日口径",
+				Body:  "每期报告按北京时间（Asia/Shanghai，UTC+8）00:00 切日统计一个完整自然月。公开观察池采用独立的 6 小时低频巡检队列，与个人私域监控表完全物理隔离，绝不泄露任何用户关注清单。",
+			},
+			{
+				Badge: "02 · 核心观测指标",
+				Title: "涨跌幅、分组改名与下架判定口径",
+				Body:  "全程采用 int64 微倍率（1.00× = 1,000,000）与万分比（+1.00% = +100 bps）精确计算，杜绝浮点误差。涵盖当月零涨价站点占比、调价幅度分档（小幅 < +15%、中幅 +15%–+50%、大幅 ≥ +50% 及下调）、Sub2API 按 group_id 追踪的改名事件与 New API 分组消失/下架事件。",
+			},
+			{
+				Badge: "03 · 准入机制",
+				Title: "公开池满 3 天准入与去噪过滤",
+				Body:  "为避免临时测试站点或偶发试测污染样本，公开站需累计公开观测满 3 天（或完成官方自证）才纳入可索引公开档案与月报有效统计口径；应权益方合规申诉下架的站点统一返回 HTTP 410 Gone 并移出统计。",
+			},
+			{
+				Badge: "04 · 溯源复核",
+				Title: "不可篡改每日快照与零凭据留痕",
+				Body:  "报告中的每一次调价与状态变更均可回溯至单站档案页（/site/{host}）的每日巡检点阵与免 Key 永久查价快照（/r/{id}，10 分钟内容哈希去重），全程不采集、不保存任何 API Key 或登录凭据。",
+			},
+		},
+		MethodologyNoteTitle: "中立与复核声明：",
+		MethodologyNoteBody:  "月度报告仅发布全网脱敏聚合数据，不对单一站点做红黑榜排名。首期自然月结账发布前，开发者可随时前往公开观察榜查看实时留痕记录并触发免 Key 复测。",
 	}
 }
 

@@ -2048,3 +2048,135 @@ func assertCanonicalJSONLDURLs(t *testing.T, route string, node any) {
 		}
 	}
 }
+
+func TestHeadingOutlineMonotonicAndEmptyReportsMethodology(t *testing.T) {
+	reHeading := regexp.MustCompile(`(?i)<h([1-6])\b`)
+	reFooter := regexp.MustCompile(`(?is)<footer\b.*?</footer>`)
+	reDialog := regexp.MustCompile(`(?is)<dialog\b.*?</dialog>`)
+
+	assertCleanOutline := func(t *testing.T, label, body string) {
+		t.Helper()
+		// Footer and hidden <dialog> modals must not inject heading tags into the page outline
+		// (页脚栏目与隐藏弹框不得使用 h1-h6 污染页面语义大纲)
+		for _, footer := range reFooter.FindAllString(body, -1) {
+			if m := reHeading.FindString(footer); m != "" {
+				t.Errorf("%s: <footer> must not contain heading tag %q", label, m)
+			}
+		}
+		for _, dlg := range reDialog.FindAllString(body, -1) {
+			if m := reHeading.FindString(dlg); m != "" {
+				t.Errorf("%s: <dialog> must not contain heading tag %q", label, m)
+			}
+		}
+
+		matches := reHeading.FindAllStringSubmatch(body, -1)
+		if len(matches) == 0 {
+			t.Fatalf("%s: no headings found", label)
+		}
+		h1Count := 0
+		prevLevel := 0
+		for idx, m := range matches {
+			level := int(m[1][0] - '0')
+			if level == 1 {
+				h1Count++
+			}
+			if idx == 0 && level != 1 {
+				t.Errorf("%s: first heading is <h%d>, want <h1>", label, level)
+			}
+			if prevLevel > 0 && level > prevLevel+1 {
+				t.Errorf("%s: heading level skipped from <h%d> to <h%d> at index %d", label, prevLevel, level, idx)
+			}
+			prevLevel = level
+		}
+		if h1Count != 1 {
+			t.Errorf("%s: found %d <h1> tags, want exactly 1", label, h1Count)
+		}
+	}
+
+	// 1. Check all 12 static routes + dynamic routes (populated pool)
+	data := newTestPublicData()
+	h := New(stubSiteConfig{publicURL: "https://ratiowatch.org"}).WithPublicData(data)
+	populatedRoutes := append([]string{}, PublicPageRoutes...)
+	populatedRoutes = append(populatedRoutes,
+		"/site/relay-alpha.example",
+		"/en/site/relay-alpha.example",
+		"/r/8kP2mX9a",
+		"/en/r/8kP2mX9a",
+		"/reports/2026-12",
+		"/en/reports/2026-12",
+		"/site/blocked-relay.example",
+		"/en/site/blocked-relay.example",
+	)
+	for _, route := range populatedRoutes {
+		t.Run("outline_populated_"+route, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "https://ratiowatch.org"+route, nil))
+			if rec.Code != http.StatusOK && rec.Code != http.StatusGone {
+				t.Fatalf("GET %s: status = %d", route, rec.Code)
+			}
+			assertCleanOutline(t, route, rec.Body.String())
+		})
+	}
+
+	// 2. Check empty /sites and empty /reports (verifying anti-thin-page methodology block on /reports & /en/reports)
+	emptyData := &stubPublicData{
+		enabled:        true,
+		defaultPublish: true,
+		indexMinDays:   3,
+	}
+	hEmpty := New(stubSiteConfig{publicURL: "https://ratiowatch.org"}).WithPublicData(emptyData)
+	for _, tc := range []struct {
+		route        string
+		mustContain  []string
+		minBodyBytes int
+	}{
+		{
+			route: RouteSitesZH,
+		},
+		{
+			route: RouteSitesEN,
+		},
+		{
+			route: RouteReportsZH,
+			mustContain: []string{
+				`id="methodology"`,
+				"月度观察报告统计口径与指标说明",
+				"完整自然月与北京时间切日口径",
+				"涨跌幅、分组改名与下架判定口径",
+				"公开池满 3 天准入与去噪过滤",
+				"不可篡改每日快照与零凭据留痕",
+			},
+			minBodyBytes: 8000,
+		},
+		{
+			route: RouteReportsEN,
+			mustContain: []string{
+				`id="methodology"`,
+				"Monthly Observation Methodology & Metric Definitions",
+				"Calendar Month & Asia/Shanghai Cutover",
+				"Hikes, Drops, Renames & Group Removals",
+				"Public Pool Inclusion & Noise Filtering",
+				"Immutable Daily Snapshots & Keyless Audit",
+			},
+			minBodyBytes: 8000,
+		},
+	} {
+		t.Run("empty_"+tc.route, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			hEmpty.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "https://ratiowatch.org"+tc.route, nil))
+			if rec.Code != http.StatusOK {
+				t.Fatalf("GET %s: status = %d, want 200", tc.route, rec.Code)
+			}
+			body := html.UnescapeString(rec.Body.String())
+			assertCleanOutline(t, "empty "+tc.route, body)
+			if tc.minBodyBytes > 0 && len(body) < tc.minBodyBytes {
+				t.Errorf("GET %s: body %d bytes < %d bytes (page too thin)", tc.route, len(body), tc.minBodyBytes)
+			}
+			for _, want := range tc.mustContain {
+				if !strings.Contains(body, want) {
+					t.Errorf("GET %s: missing expected methodology content %q", tc.route, want)
+				}
+			}
+		})
+	}
+}

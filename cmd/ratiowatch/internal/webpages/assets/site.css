@@ -2624,10 +2624,11 @@ svg {
 }
 
 .footer-col-title {
+  margin: 0 0 14px;
   font-size: 15px;
   font-weight: 700;
   color: var(--ink);
-  margin-bottom: 14px;
+  text-wrap: balance;
 }
 
 .footer-links {
@@ -4735,6 +4736,32 @@ select.auth-input {
   align-items: start;
 }
 
+.reports-methodology-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.methodology-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.methodology-card-title {
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--ink);
+}
+
+.methodology-card-body {
+  font-size: 15px;
+  line-height: 1.7;
+  color: var(--ink-secondary);
+}
+
 .finding-list {
   margin: 0;
   padding-left: 20px;
@@ -5149,7 +5176,8 @@ dialog.result-dialog [hidden] {
 
   .workflow-grid,
   .reports-list-grid,
-  .report-grid {
+  .report-grid,
+  .reports-methodology-grid {
     grid-template-columns: 1fr;
   }
 }

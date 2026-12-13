@@ -59,4 +59,29 @@
     {{end}}
   </div>
 </section>
+
+<section id="methodology" class="section section-alt" aria-labelledby="reports-methodology-heading">
+  <div class="container">
+    <div class="section-head">
+      <h2 id="reports-methodology-heading" class="section-h2">{{$r.MethodologyHeading}}</h2>
+      <p class="section-lead">{{$r.MethodologyLead}}</p>
+    </div>
+
+    <div class="reports-methodology-grid">
+      {{range $card := $r.MethodologyCards}}
+      <article class="geo-card methodology-card">
+        <span class="badge badge-pri mono">{{$card.Badge}}</span>
+        <h3 class="methodology-card-title">{{$card.Title}}</h3>
+        <p class="methodology-card-body">{{$card.Body}}</p>
+      </article>
+      {{end}}
+    </div>
+
+    <div class="callout geo-callout-mt">
+      <div>
+        <strong>{{$r.MethodologyNoteTitle}}</strong>{{$r.MethodologyNoteBody}}
+      </div>
+    </div>
+  </div>
+</section>
 {{end}}

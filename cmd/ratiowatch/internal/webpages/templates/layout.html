@@ -131,7 +131,7 @@
 
         {{range .Footer.Columns}}
         <div>
-          <h3 class="footer-col-title">{{.Title}}</h3>
+          <p class="footer-col-title">{{.Title}}</p>
           <ul class="footer-links">
             {{range .Links}}
             <li>
@@ -256,7 +256,7 @@
       <div class="auth-main">
         <div class="auth-main-top">
           <div>
-            <h2 id="auth-dialog-title" class="auth-title">{{.AuthModal.LoginTitle}}</h2>
+            <p id="auth-dialog-title" class="auth-title">{{.AuthModal.LoginTitle}}</p>
             <p id="auth-dialog-sub" class="auth-sub">{{.AuthModal.LoginSub}}</p>
           </div>
           <button type="button" id="auth-dialog-close" class="auth-close-btn" aria-label="{{.AuthModal.CloseAria}}">
@@ -377,7 +377,7 @@
     <div class="appeal-modal-inner">
       <div class="auth-main-top">
         <div>
-          <h2 id="appeal-dialog-title" class="auth-title">{{.AppealModal.Title}}</h2>
+          <p id="appeal-dialog-title" class="auth-title">{{.AppealModal.Title}}</p>
           <p class="auth-sub">{{.AppealModal.Subtitle}}</p>
         </div>
         <button type="button" id="appeal-dialog-close" class="auth-close-btn" aria-label="{{.AppealModal.CloseAria}}">
