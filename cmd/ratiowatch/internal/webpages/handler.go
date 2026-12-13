@@ -168,7 +168,12 @@ func (h *Handler) Handles(path string) bool {
 		"/sitemap-static.xml",
 		"/sitemap-reports.xml",
 		"/llms.txt",
-		"/og-cover.png":
+		"/og-cover.png",
+		"/favicon.ico",
+		"/favicon.svg",
+		"/favicon-48x48.png",
+		"/favicon-192x192.png",
+		"/apple-touch-icon.png":
 		return true
 	}
 	if _, _, ok := parseSiteRoute(path); ok {
@@ -233,6 +238,21 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	case "/og-cover.png":
 		writePayload(w, r, http.StatusOK, "image/png", "public, max-age=86400", ogCoverPNG)
+		return
+	case "/favicon.ico":
+		writePayload(w, r, http.StatusOK, "image/x-icon", "public, max-age=86400", faviconICO)
+		return
+	case "/favicon.svg":
+		writePayload(w, r, http.StatusOK, "image/svg+xml", "public, max-age=86400", faviconSVG)
+		return
+	case "/favicon-48x48.png":
+		writePayload(w, r, http.StatusOK, "image/png", "public, max-age=86400", favicon48PNG)
+		return
+	case "/favicon-192x192.png":
+		writePayload(w, r, http.StatusOK, "image/png", "public, max-age=86400", favicon192PNG)
+		return
+	case "/apple-touch-icon.png":
+		writePayload(w, r, http.StatusOK, "image/png", "public, max-age=86400", appleTouchIconPNG)
 		return
 	case RouteHomeZH:
 		h.serveHome(w, r, RouteHomeZH, RouteHomeEN, baseURL, homeContentZH, false)

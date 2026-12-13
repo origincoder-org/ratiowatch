@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"encoding/binary"
 	"encoding/xml"
 	"html"
 	"image/png"
@@ -1679,4 +1680,109 @@ func (o *orderedSitesProvider) ListPublicSites(_ context.Context, filter PublicS
 		Page:          filter.Page,
 		PageSize:      filter.PageSize,
 	}, nil
+}
+
+func TestFaviconEndpointsAndHeadLinks(t *testing.T) {
+	h := New(stubSiteConfig{publicURL: "https://ratiowatch.org"})
+
+	cases := []struct {
+		path       string
+		wantType   string
+		wantWidth  int
+		wantHeight int
+		isICO      bool
+		isSVG      bool
+	}{
+		{path: "/favicon.ico", wantType: "image/x-icon", isICO: true},
+		{path: "/favicon.svg", wantType: "image/svg+xml", isSVG: true},
+		{path: "/favicon-48x48.png", wantType: "image/png", wantWidth: 48, wantHeight: 48},
+		{path: "/favicon-192x192.png", wantType: "image/png", wantWidth: 192, wantHeight: 192},
+		{path: "/apple-touch-icon.png", wantType: "image/png", wantWidth: 180, wantHeight: 180},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.path, func(t *testing.T) {
+			if !h.Handles(tc.path) {
+				t.Fatalf("Handler.Handles(%q) = false, want true", tc.path)
+			}
+			req := httptest.NewRequest(http.MethodGet, "https://ratiowatch.org"+tc.path, nil)
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+
+			if rec.Code != http.StatusOK {
+				t.Fatalf("GET %s: status = %d, want 200", tc.path, rec.Code)
+			}
+			if got := rec.Header().Get("Content-Type"); got != tc.wantType {
+				t.Errorf("GET %s: Content-Type = %q, want %q", tc.path, got, tc.wantType)
+			}
+			if got := rec.Header().Get("Cache-Control"); got != "public, max-age=86400" {
+				t.Errorf("GET %s: Cache-Control = %q, want public, max-age=86400", tc.path, got)
+			}
+			payload := rec.Body.Bytes()
+			if len(payload) == 0 {
+				t.Fatalf("GET %s: empty body", tc.path)
+			}
+
+			if tc.wantWidth > 0 {
+				cfg, err := png.DecodeConfig(bytes.NewReader(payload))
+				if err != nil {
+					t.Fatalf("GET %s: invalid PNG: %v", tc.path, err)
+				}
+				if cfg.Width != tc.wantWidth || cfg.Height != tc.wantHeight {
+					t.Errorf("GET %s: dimensions = %dx%d, want %dx%d", tc.path, cfg.Width, cfg.Height, tc.wantWidth, tc.wantHeight)
+				}
+				// Guard against accidental metadata/text chunks leaking local paths (校验 PNG 不含文本/EXIF 元数据块)
+				for _, chunk := range []string{"tEXt", "iTXt", "zTXt", "eXIf"} {
+					if bytes.Contains(payload, []byte(chunk)) {
+						t.Errorf("GET %s: PNG contains unexpected metadata chunk %q", tc.path, chunk)
+					}
+				}
+			}
+
+			if tc.isICO {
+				if len(payload) < 6+16*3 {
+					t.Fatalf("GET %s: ICO payload too short (%d bytes)", tc.path, len(payload))
+				}
+				reserved := binary.LittleEndian.Uint16(payload[0:2])
+				icoType := binary.LittleEndian.Uint16(payload[2:4])
+				count := binary.LittleEndian.Uint16(payload[4:6])
+				if reserved != 0 || icoType != 1 || count != 3 {
+					t.Fatalf("GET %s: ICO header = (reserved=%d, type=%d, count=%d), want (0, 1, 3)", tc.path, reserved, icoType, count)
+				}
+				wantSizes := []byte{16, 32, 48}
+				for i, wantDim := range wantSizes {
+					off := 6 + i*16
+					if payload[off] != wantDim || payload[off+1] != wantDim {
+						t.Errorf("ICO entry %d dimensions = %dx%d, want %dx%d", i, payload[off], payload[off+1], wantDim, wantDim)
+					}
+				}
+			}
+
+			if tc.isSVG {
+				svgStr := string(payload)
+				if !strings.Contains(svgStr, "<svg ") || !strings.Contains(svgStr, `viewBox="0 0 36 36"`) {
+					t.Errorf("GET %s: invalid SVG payload: %q", tc.path, svgStr)
+				}
+			}
+		})
+	}
+
+	// Verify SSR <head> links real favicon URLs without data:image/svg+xml (校验 SSR 页面使用真实图标路径)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "https://ratiowatch.org/", nil))
+	body := rec.Body.String()
+	if strings.Contains(body, `rel="icon" href="data:`) || strings.Contains(body, `rel="icon" type="image/svg+xml" href="data:`) {
+		t.Errorf("GET /: <head> must not use data: URI for favicon link")
+	}
+	for _, wantLink := range []string{
+		`<link rel="icon" href="/favicon.ico" sizes="any">`,
+		`<link rel="icon" type="image/svg+xml" href="/favicon.svg">`,
+		`<link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png">`,
+		`<link rel="icon" type="image/png" sizes="192x192" href="/favicon-192x192.png">`,
+		`<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">`,
+	} {
+		if !strings.Contains(body, wantLink) {
+			t.Errorf("GET /: missing expected favicon link %s", wantLink)
+		}
+	}
 }

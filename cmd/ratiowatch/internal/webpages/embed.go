@@ -17,3 +17,18 @@ var siteJS string
 
 //go:embed assets/og-cover.png
 var ogCoverPNG []byte
+
+//go:embed assets/favicon.ico
+var faviconICO []byte
+
+//go:embed assets/favicon.svg
+var faviconSVG []byte
+
+//go:embed assets/favicon-48x48.png
+var favicon48PNG []byte
+
+//go:embed assets/favicon-192x192.png
+var favicon192PNG []byte
+
+//go:embed assets/apple-touch-icon.png
+var appleTouchIconPNG []byte
