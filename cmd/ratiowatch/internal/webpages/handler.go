@@ -2,6 +2,8 @@ package webpages
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"html/template"
 	"net/http"
@@ -12,6 +14,31 @@ import (
 
 	"github.com/bytedance/sonic"
 )
+
+const (
+	// Edge-friendly cache policies for pure-public SSR HTML (zero session/cookie dependency in SSR output)
+	// (纯公开 SSR HTML 的边缘缓存策略：服务端渲染不依赖登录 Cookie，可安全复用公共边缘缓存)
+	cacheControlStaticDocHTML     = "public, max-age=60, s-maxage=300, stale-while-revalidate=600"
+	cacheControlDynamicPublicHTML = "public, max-age=30, s-maxage=120, stale-while-revalidate=300"
+	cacheControlImmutableAsset    = "public, max-age=31536000, immutable"
+	cacheControlFavicon           = "public, max-age=86400"
+)
+
+var (
+	siteCSSBytes = []byte(siteCSS)
+	siteJSBytes  = []byte(siteJS)
+	siteCSSHash  = shortSHA256Hex(siteCSSBytes)
+	siteJSHash   = shortSHA256Hex(siteJSBytes)
+	siteCSSPath  = "/public-assets/public." + siteCSSHash + ".css"
+	siteJSPath   = "/public-assets/public." + siteJSHash + ".js"
+	siteCSSETag  = `"` + siteCSSHash + `"`
+	siteJSETag   = `"` + siteJSHash + `"`
+)
+
+func shortSHA256Hex(b []byte) string {
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:6])
+}
 
 // SiteConfigProvider supplies optional canonical and mirror URLs to SSR pages.
 // A nil provider or empty strings are handled gracefully.
@@ -102,8 +129,8 @@ func New(cfg SiteConfigProvider) *Handler {
 		reportsTmpl:   parsePageTemplate("templates/layout.html", "templates/reports.html"),
 		reportDetTmpl: parsePageTemplate("templates/layout.html", "templates/report_detail.html"),
 		goneTmpl:      parsePageTemplate("templates/layout.html", "templates/gone.html"),
-		styleTag:      template.HTML("<style>\n" + siteCSS + "\n</style>"),
-		scriptTag:     template.HTML("<script>\n" + siteJS + "\n</script>"),
+		styleTag:      template.HTML(`<link rel="stylesheet" href="` + siteCSSPath + `">`),
+		scriptTag:     template.HTML(`<script defer src="` + siteJSPath + `"></script>`),
 		themeInitTag:  template.HTML(themeInitScript),
 	}
 }
@@ -173,7 +200,9 @@ func (h *Handler) Handles(path string) bool {
 		"/favicon.svg",
 		"/favicon-48x48.png",
 		"/favicon-192x192.png",
-		"/apple-touch-icon.png":
+		"/apple-touch-icon.png",
+		siteCSSPath,
+		siteJSPath:
 		return true
 	}
 	if _, _, ok := parseSiteRoute(path); ok {
@@ -240,19 +269,25 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writePayload(w, r, http.StatusOK, "image/png", "public, max-age=86400", ogCoverPNG)
 		return
 	case "/favicon.ico":
-		writePayload(w, r, http.StatusOK, "image/x-icon", "public, max-age=86400", faviconICO)
+		writePayload(w, r, http.StatusOK, "image/x-icon", cacheControlFavicon, faviconICO)
 		return
 	case "/favicon.svg":
-		writePayload(w, r, http.StatusOK, "image/svg+xml", "public, max-age=86400", faviconSVG)
+		writePayload(w, r, http.StatusOK, "image/svg+xml", cacheControlFavicon, faviconSVG)
 		return
 	case "/favicon-48x48.png":
-		writePayload(w, r, http.StatusOK, "image/png", "public, max-age=86400", favicon48PNG)
+		writePayload(w, r, http.StatusOK, "image/png", cacheControlFavicon, favicon48PNG)
 		return
 	case "/favicon-192x192.png":
-		writePayload(w, r, http.StatusOK, "image/png", "public, max-age=86400", favicon192PNG)
+		writePayload(w, r, http.StatusOK, "image/png", cacheControlFavicon, favicon192PNG)
 		return
 	case "/apple-touch-icon.png":
-		writePayload(w, r, http.StatusOK, "image/png", "public, max-age=86400", appleTouchIconPNG)
+		writePayload(w, r, http.StatusOK, "image/png", cacheControlFavicon, appleTouchIconPNG)
+		return
+	case siteCSSPath:
+		writeStaticAssetResponse(w, r, "text/css; charset=utf-8", cacheControlImmutableAsset, siteCSSETag, siteCSSBytes)
+		return
+	case siteJSPath:
+		writeStaticAssetResponse(w, r, "application/javascript; charset=utf-8", cacheControlImmutableAsset, siteJSETag, siteJSBytes)
 		return
 	case RouteHomeZH:
 		h.serveHome(w, r, RouteHomeZH, RouteHomeEN, baseURL, homeContentZH, false)
@@ -451,13 +486,17 @@ func (h *Handler) serveOGImage(w http.ResponseWriter, r *http.Request, baseURL, 
 }
 
 func writeOGPNGResponse(w http.ResponseWriter, r *http.Request, payload []byte, etag, cacheControl string) {
+	writeStaticAssetResponse(w, r, "image/png", cacheControl, etag, payload)
+}
+
+func writeStaticAssetResponse(w http.ResponseWriter, r *http.Request, contentType, cacheControl, etag string, payload []byte) {
 	w.Header().Set("ETag", etag)
 	w.Header().Set("Cache-Control", cacheControl)
 	if match := strings.TrimSpace(r.Header.Get("If-None-Match")); match != "" && match == etag {
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
-	writePayload(w, r, http.StatusOK, "image/png", cacheControl, payload)
+	writePayload(w, r, http.StatusOK, contentType, cacheControl, payload)
 }
 
 func (h *Handler) serveHome(
@@ -503,7 +542,7 @@ func (h *Handler) serveHome(
 		JSONLDTags:   ldTags,
 		Home:         &content,
 	}
-	renderHTML(w, r, http.StatusOK, h.homeTmpl, data)
+	renderHTML(w, r, http.StatusOK, cacheControlDynamicPublicHTML, h.homeTmpl, data)
 }
 
 func (h *Handler) serveDoc(
@@ -538,7 +577,7 @@ func (h *Handler) serveDoc(
 		JSONLDTags:   ldTags,
 		Doc:          &content,
 	}
-	renderHTML(w, r, http.StatusOK, tmpl, data)
+	renderHTML(w, r, http.StatusOK, cacheControlStaticDocHTML, tmpl, data)
 }
 
 func (h *Handler) serveCompare(
@@ -571,7 +610,7 @@ func (h *Handler) serveCompare(
 		JSONLDTags:   ldTags,
 		Compare:      &content,
 	}
-	renderHTML(w, r, http.StatusOK, h.compareTmpl, data)
+	renderHTML(w, r, http.StatusOK, cacheControlStaticDocHTML, h.compareTmpl, data)
 }
 
 func (h *Handler) serveSites(
@@ -634,7 +673,7 @@ func (h *Handler) serveSites(
 		JSONLDTags:   ldTags,
 		Sites:        sitesView,
 	}
-	renderHTML(w, r, http.StatusOK, h.sitesTmpl, data)
+	renderHTML(w, r, http.StatusOK, cacheControlDynamicPublicHTML, h.sitesTmpl, data)
 }
 
 func (h *Handler) serveSiteProfile(
@@ -703,7 +742,7 @@ func (h *Handler) serveSiteProfile(
 		JSONLDTags:   ldTags,
 		Profile:      view,
 	}
-	renderHTML(w, r, http.StatusOK, h.profileTmpl, data)
+	renderHTML(w, r, http.StatusOK, cacheControlDynamicPublicHTML, h.profileTmpl, data)
 }
 
 func (h *Handler) serveSnapshot(
@@ -772,7 +811,7 @@ func (h *Handler) serveSnapshot(
 		JSONLDTags:   ldTags,
 		Snapshot:     view,
 	}
-	renderHTML(w, r, http.StatusOK, h.snapshotTmpl, data)
+	renderHTML(w, r, http.StatusOK, cacheControlDynamicPublicHTML, h.snapshotTmpl, data)
 }
 
 func (h *Handler) serveReportsIndex(
@@ -823,7 +862,7 @@ func (h *Handler) serveReportsIndex(
 		JSONLDTags:   ldTags,
 		Reports:      buildReportsPageData(reports, isEN),
 	}
-	renderHTML(w, r, http.StatusOK, h.reportsTmpl, data)
+	renderHTML(w, r, http.StatusOK, cacheControlDynamicPublicHTML, h.reportsTmpl, data)
 }
 
 func (h *Handler) serveReportDetail(
@@ -877,7 +916,7 @@ func (h *Handler) serveReportDetail(
 		JSONLDTags:   ldTags,
 		ReportDetail: buildReportDetailPageData(report, isEN),
 	}
-	renderHTML(w, r, http.StatusOK, h.reportDetTmpl, data)
+	renderHTML(w, r, http.StatusOK, cacheControlDynamicPublicHTML, h.reportDetTmpl, data)
 }
 
 func (h *Handler) serveGone(
@@ -907,16 +946,16 @@ func (h *Handler) serveGone(
 		ThemeInitTag: h.themeInitTag,
 		Gone:         buildGonePageData(host, isEN),
 	}
-	renderHTML(w, r, http.StatusGone, h.goneTmpl, data)
+	renderHTML(w, r, http.StatusGone, "no-cache", h.goneTmpl, data)
 }
 
-func renderHTML(w http.ResponseWriter, r *http.Request, status int, tmpl *template.Template, data pageViewData) {
+func renderHTML(w http.ResponseWriter, r *http.Request, status int, cacheControl string, tmpl *template.Template, data pageViewData) {
 	var buf bytes.Buffer
 	if err := tmpl.ExecuteTemplate(&buf, "layout", data); err != nil {
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
 	}
-	writePayload(w, r, status, "text/html; charset=utf-8", "no-cache", buf.Bytes())
+	writePayload(w, r, status, "text/html; charset=utf-8", cacheControl, buf.Bytes())
 }
 
 func writePayload(w http.ResponseWriter, r *http.Request, status int, contentType, cacheControl string, body []byte) {

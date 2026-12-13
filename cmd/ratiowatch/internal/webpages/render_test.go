@@ -1786,3 +1786,114 @@ func TestFaviconEndpointsAndHeadLinks(t *testing.T) {
 		}
 	}
 }
+
+func TestExternalPublicAssetsAndEdgeCacheControl(t *testing.T) {
+	data := newTestPublicData()
+	h := New(stubSiteConfig{publicURL: "https://ratiowatch.org"}).WithPublicData(data)
+
+	// 1. Fingerprinted external CSS and JS return 200, immutable cache, and 304 on ETag match
+	// (校验带指纹的外链公共 CSS/JS 正常返回 200、immutable 强缓存与 ETag 304)
+	assetCases := []struct {
+		path     string
+		wantType string
+		minBytes int
+	}{
+		{siteCSSPath, "text/css; charset=utf-8", 20000},
+		{siteJSPath, "application/javascript; charset=utf-8", 20000},
+	}
+	for _, tc := range assetCases {
+		t.Run("asset_"+tc.path, func(t *testing.T) {
+			if !strings.HasPrefix(tc.path, "/public-assets/public.") {
+				t.Fatalf("unexpected asset path %q", tc.path)
+			}
+			if !h.Handles(tc.path) {
+				t.Fatalf("Handler.Handles(%q) = false, want true", tc.path)
+			}
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "https://ratiowatch.org"+tc.path, nil))
+			if rec.Code != http.StatusOK {
+				t.Fatalf("GET %s: status = %d, want 200", tc.path, rec.Code)
+			}
+			if got := rec.Header().Get("Content-Type"); got != tc.wantType {
+				t.Errorf("GET %s: Content-Type = %q, want %q", tc.path, got, tc.wantType)
+			}
+			if got := rec.Header().Get("Cache-Control"); got != cacheControlImmutableAsset {
+				t.Errorf("GET %s: Cache-Control = %q, want %q", tc.path, got, cacheControlImmutableAsset)
+			}
+			etag := rec.Header().Get("ETag")
+			if etag == "" {
+				t.Fatalf("GET %s: missing ETag", tc.path)
+			}
+			if rec.Body.Len() < tc.minBytes {
+				t.Errorf("GET %s: payload %d bytes unexpectedly small", tc.path, rec.Body.Len())
+			}
+
+			req304 := httptest.NewRequest(http.MethodGet, "https://ratiowatch.org"+tc.path, nil)
+			req304.Header.Set("If-None-Match", etag)
+			rec304 := httptest.NewRecorder()
+			h.ServeHTTP(rec304, req304)
+			if rec304.Code != http.StatusNotModified {
+				t.Errorf("conditional GET %s: status = %d, want 304", tc.path, rec304.Code)
+			}
+		})
+	}
+
+	// 2. Homepage HTML must stay slim (< 100 KB) and link fingerprinted CSS/JS instead of inlining
+	// (校验首页 HTML 瘦身至 100 KB 以内，改为外链带指纹 CSS/JS)
+	for _, route := range []string{RouteHomeZH, RouteHomeEN} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "https://ratiowatch.org"+route, nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s: status = %d, want 200", route, rec.Code)
+		}
+		body := rec.Body.String()
+		if len(body) >= 100*1024 {
+			t.Errorf("GET %s: HTML size = %d bytes, want < 102400 bytes after asset externalization", route, len(body))
+		}
+		if strings.Contains(body, "<style>") {
+			t.Errorf("GET %s: HTML must not inline <style> block", route)
+		}
+		wantCSSLink := `<link rel="stylesheet" href="` + siteCSSPath + `">`
+		wantJSTag := `<script defer src="` + siteJSPath + `"></script>`
+		if !strings.Contains(body, wantCSSLink) {
+			t.Errorf("GET %s: missing external stylesheet link %s", route, wantCSSLink)
+		}
+		if !strings.Contains(body, wantJSTag) {
+			t.Errorf("GET %s: missing external script tag %s", route, wantJSTag)
+		}
+	}
+
+	// 3. Verify layered Cache-Control headers on static docs vs semi-dynamic public pages vs 410 Gone
+	// (校验文档页、半动态公开页与 410 下架页的分层 Cache-Control 策略)
+	cacheCases := []struct {
+		path      string
+		wantCache string
+	}{
+		{RouteGuideZH, cacheControlStaticDocHTML},
+		{RouteGuideEN, cacheControlStaticDocHTML},
+		{RouteDeployZH, cacheControlStaticDocHTML},
+		{RouteDeployEN, cacheControlStaticDocHTML},
+		{RouteCompareVeridropZH, cacheControlStaticDocHTML},
+		{RouteCompareVeridropEN, cacheControlStaticDocHTML},
+		{RouteHomeZH, cacheControlDynamicPublicHTML},
+		{RouteHomeEN, cacheControlDynamicPublicHTML},
+		{RouteSitesZH, cacheControlDynamicPublicHTML},
+		{RouteSitesEN, cacheControlDynamicPublicHTML},
+		{RouteReportsZH, cacheControlDynamicPublicHTML},
+		{RouteReportsEN, cacheControlDynamicPublicHTML},
+		{"/site/relay-alpha.example", cacheControlDynamicPublicHTML},
+		{"/en/site/relay-alpha.example", cacheControlDynamicPublicHTML},
+		{"/r/8kP2mX9a", cacheControlDynamicPublicHTML},
+		{"/reports/2026-12", cacheControlDynamicPublicHTML},
+		{"/site/blocked-relay.example", "no-cache"},
+	}
+	for _, tc := range cacheCases {
+		t.Run("cache_"+tc.path, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "https://ratiowatch.org"+tc.path, nil))
+			if got := rec.Header().Get("Cache-Control"); got != tc.wantCache {
+				t.Errorf("GET %s: Cache-Control = %q, want %q", tc.path, got, tc.wantCache)
+			}
+		})
+	}
+}
