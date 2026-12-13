@@ -215,3 +215,109 @@ func TestHandlerDispatchOrderAndCacheInvalidator(t *testing.T) {
 		t.Fatalf("GET /assets/app.js: Cache-Control = %q, want immutable", recAsset.Header().Get("Cache-Control"))
 	}
 }
+
+func TestUnknownPathsReturnReal404AndKnownSPARoutesReturn200(t *testing.T) {
+	spaFS := fstest.MapFS{
+		"index.html":    &fstest.MapFile{Data: []byte("<!doctype html><html><body>SPA_SHELL</body></html>")},
+		"assets/app.js": &fstest.MapFile{Data: []byte("console.log('ok');")},
+	}
+	ssr := webpages.New(stubSiteConfig{}).WithPublicData(&stubPublicProvider{})
+	h := handlerFor(spaFS, ssr, true)
+
+	// Known SPA routes must return 200 SPA shell with noindex, nofollow (合法 SPA 路由返 200 壳页并禁收录)
+	spaCases := []string{
+		"/app",
+		"/app/",
+		"/app/admin",
+		"/app/monitors",
+		"/login",
+		"/login/",
+		"/register",
+		"/register/",
+	}
+	for _, p := range spaCases {
+		t.Run("spa_200_"+p, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, p, nil))
+			if rec.Code != http.StatusOK {
+				t.Fatalf("GET %s: status = %d, want 200", p, rec.Code)
+			}
+			if !strings.Contains(rec.Body.String(), "SPA_SHELL") {
+				t.Errorf("GET %s: expected SPA shell body", p)
+			}
+			if got := rec.Header().Get("X-Robots-Tag"); got != "noindex, nofollow" {
+				t.Errorf("GET %s: X-Robots-Tag = %q, want noindex, nofollow", p, got)
+			}
+		})
+	}
+
+	// Favicon routes must serve real icon payloads directly (图标路由直出真实图标，绝不落入 SPA)
+	iconCases := []struct {
+		path     string
+		wantType string
+	}{
+		{"/favicon.ico", "image/x-icon"},
+		{"/favicon.svg", "image/svg+xml"},
+		{"/favicon-48x48.png", "image/png"},
+		{"/favicon-192x192.png", "image/png"},
+		{"/apple-touch-icon.png", "image/png"},
+	}
+	for _, tc := range iconCases {
+		t.Run("icon_200_"+tc.path, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, tc.path, nil))
+			if rec.Code != http.StatusOK {
+				t.Fatalf("GET %s: status = %d, want 200", tc.path, rec.Code)
+			}
+			if got := rec.Header().Get("Content-Type"); got != tc.wantType {
+				t.Errorf("GET %s: Content-Type = %q, want %q", tc.path, got, tc.wantType)
+			}
+			if strings.Contains(rec.Body.String(), "SPA_SHELL") {
+				t.Errorf("GET %s: hijacked by SPA fallback", tc.path)
+			}
+		})
+	}
+
+	// Unknown paths must return real HTTP 404 with noindex, nofollow (未知路径返回真实 404 消除 Soft 404)
+	unknownCases := []string{
+		"/nonexistent-seo-test-404",
+		"/llms-full.txt",
+		"/today",
+		"/application",
+		"/admin",
+		"/random.txt",
+		"/missing.xml",
+		"/assets/nonexistent.js",
+		"/en/nonexistent-page",
+		"/app/../evil",
+	}
+	for _, p := range unknownCases {
+		t.Run("unknown_404_"+p, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, p, nil))
+			if rec.Code != http.StatusNotFound {
+				t.Fatalf("GET %s: status = %d, want 404", p, rec.Code)
+			}
+			if got := rec.Header().Get("X-Robots-Tag"); got != "noindex, nofollow" {
+				t.Errorf("GET %s: X-Robots-Tag = %q, want noindex, nofollow", p, got)
+			}
+			body := rec.Body.String()
+			if strings.Contains(body, "SPA_SHELL") {
+				t.Errorf("GET %s: unknown path must not return SPA shell", p)
+			}
+			if !strings.Contains(body, `href="/"`) {
+				t.Errorf("GET %s: 404 page should include link back to /", p)
+			}
+		})
+	}
+
+	// HEAD to unknown path returns 404 with empty body (HEAD 未知路径返回 404 且无响应体)
+	recHead := httptest.NewRecorder()
+	h.ServeHTTP(recHead, httptest.NewRequest(http.MethodHead, "/nonexistent-seo-test-404", nil))
+	if recHead.Code != http.StatusNotFound {
+		t.Fatalf("HEAD /nonexistent-seo-test-404: status = %d, want 404", recHead.Code)
+	}
+	if recHead.Body.Len() != 0 {
+		t.Errorf("HEAD /nonexistent-seo-test-404: expected empty body, got %d bytes", recHead.Body.Len())
+	}
+}

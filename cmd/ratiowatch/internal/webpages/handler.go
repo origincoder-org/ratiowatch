@@ -205,7 +205,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	path := r.URL.Path
 	if !h.Handles(path) {
-		http.NotFound(w, r)
+		writeSSRNotFound(w, r)
 		return
 	}
 
@@ -313,7 +313,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	http.NotFound(w, r)
+	writeSSRNotFound(w, r)
 }
 
 func (h *Handler) publicEnabled() bool {
@@ -353,7 +353,7 @@ func (h *Handler) serveSitemapIndexOrFull(w http.ResponseWriter, r *http.Request
 
 func (h *Handler) serveSitemapShard(w http.ResponseWriter, r *http.Request, baseURL, kind string, shardNum int) {
 	if !h.publicEnabled() || h.publicData == nil {
-		http.NotFound(w, r)
+		writeSSRNotFound(w, r)
 		return
 	}
 	data, err := h.publicData.ListSitemapEntries(r.Context())
@@ -372,7 +372,7 @@ func (h *Handler) serveSitemapShard(w http.ResponseWriter, r *http.Request, base
 		xmlBody, ok = BuildSnapshotsSitemapShardXML(baseURL, data, shardNum)
 	}
 	if !ok {
-		http.NotFound(w, r)
+		writeSSRNotFound(w, r)
 		return
 	}
 	writePayload(w, r, http.StatusOK, "application/xml; charset=utf-8", "public, max-age=300", []byte(xmlBody))
@@ -380,7 +380,7 @@ func (h *Handler) serveSitemapShard(w http.ResponseWriter, r *http.Request, base
 
 func (h *Handler) serveOGImage(w http.ResponseWriter, r *http.Request, baseURL, kind, key string) {
 	if !h.publicEnabled() || h.publicData == nil {
-		http.NotFound(w, r)
+		writeSSRNotFound(w, r)
 		return
 	}
 
@@ -398,7 +398,7 @@ func (h *Handler) serveOGImage(w http.ResponseWriter, r *http.Request, baseURL, 
 			return
 		}
 		if snap == nil {
-			http.NotFound(w, r)
+			writeSSRNotFound(w, r)
 			return
 		}
 		cacheKey := "r:" + key
@@ -429,7 +429,7 @@ func (h *Handler) serveOGImage(w http.ResponseWriter, r *http.Request, baseURL, 
 			return
 		}
 		if profile == nil {
-			http.NotFound(w, r)
+			writeSSRNotFound(w, r)
 			return
 		}
 		cacheKey := "site:" + normHost
@@ -447,7 +447,7 @@ func (h *Handler) serveOGImage(w http.ResponseWriter, r *http.Request, baseURL, 
 		return
 	}
 
-	http.NotFound(w, r)
+	writeSSRNotFound(w, r)
 }
 
 func writeOGPNGResponse(w http.ResponseWriter, r *http.Request, payload []byte, etag, cacheControl string) {
@@ -583,7 +583,7 @@ func (h *Handler) serveSites(
 	isEN bool,
 ) {
 	if !h.publicEnabled() {
-		http.NotFound(w, r)
+		writeSSRNotFound(w, r)
 		return
 	}
 
@@ -595,7 +595,7 @@ func (h *Handler) serveSites(
 	if h.publicData != nil {
 		fetched, err := h.publicData.ListPublicSites(r.Context(), filter)
 		if errors.Is(err, ErrPublicFeatureDisabled) {
-			http.NotFound(w, r)
+			writeSSRNotFound(w, r)
 			return
 		}
 		if err != nil {
@@ -645,7 +645,7 @@ func (h *Handler) serveSiteProfile(
 	isEN bool,
 ) {
 	if !h.publicEnabled() || h.publicData == nil {
-		http.NotFound(w, r)
+		writeSSRNotFound(w, r)
 		return
 	}
 
@@ -656,7 +656,7 @@ func (h *Handler) serveSiteProfile(
 		return
 	}
 	if errors.Is(err, ErrPublicFeatureDisabled) {
-		http.NotFound(w, r)
+		writeSSRNotFound(w, r)
 		return
 	}
 	if err != nil {
@@ -664,7 +664,7 @@ func (h *Handler) serveSiteProfile(
 		return
 	}
 	if profile == nil {
-		http.NotFound(w, r)
+		writeSSRNotFound(w, r)
 		return
 	}
 
@@ -714,7 +714,7 @@ func (h *Handler) serveSnapshot(
 	isEN bool,
 ) {
 	if !h.publicEnabled() || h.publicData == nil {
-		http.NotFound(w, r)
+		writeSSRNotFound(w, r)
 		return
 	}
 
@@ -728,7 +728,7 @@ func (h *Handler) serveSnapshot(
 		return
 	}
 	if errors.Is(err, ErrPublicFeatureDisabled) {
-		http.NotFound(w, r)
+		writeSSRNotFound(w, r)
 		return
 	}
 	if err != nil {
@@ -736,7 +736,7 @@ func (h *Handler) serveSnapshot(
 		return
 	}
 	if snap == nil {
-		http.NotFound(w, r)
+		writeSSRNotFound(w, r)
 		return
 	}
 
@@ -784,7 +784,7 @@ func (h *Handler) serveReportsIndex(
 	isEN bool,
 ) {
 	if !h.publicEnabled() {
-		http.NotFound(w, r)
+		writeSSRNotFound(w, r)
 		return
 	}
 
@@ -792,7 +792,7 @@ func (h *Handler) serveReportsIndex(
 	if h.publicData != nil {
 		fetched, err := h.publicData.ListPublishedReports(r.Context())
 		if errors.Is(err, ErrPublicFeatureDisabled) {
-			http.NotFound(w, r)
+			writeSSRNotFound(w, r)
 			return
 		}
 		if err != nil {
@@ -834,13 +834,13 @@ func (h *Handler) serveReportDetail(
 	isEN bool,
 ) {
 	if !h.publicEnabled() || h.publicData == nil {
-		http.NotFound(w, r)
+		writeSSRNotFound(w, r)
 		return
 	}
 
 	report, err := h.publicData.GetPublishedReport(r.Context(), month)
 	if errors.Is(err, ErrPublicFeatureDisabled) {
-		http.NotFound(w, r)
+		writeSSRNotFound(w, r)
 		return
 	}
 	if err != nil {
@@ -848,7 +848,7 @@ func (h *Handler) serveReportDetail(
 		return
 	}
 	if report == nil {
-		http.NotFound(w, r)
+		writeSSRNotFound(w, r)
 		return
 	}
 
@@ -927,6 +927,12 @@ func writePayload(w http.ResponseWriter, r *http.Request, status int, contentTyp
 		return
 	}
 	_, _ = w.Write(body)
+}
+
+func writeSSRNotFound(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("X-Robots-Tag", RobotsNoindexNofollow)
+	w.Header().Set("Cache-Control", "no-cache")
+	http.NotFound(w, r)
 }
 
 func parsePublicSiteFilter(q url.Values) PublicSiteFilter {
