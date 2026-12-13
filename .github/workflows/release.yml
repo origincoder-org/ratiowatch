@@ -166,7 +166,6 @@ jobs:
             type=ref,event=tag
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-') }}
 
       - name: Build and push multi-arch Docker image
         uses: docker/build-push-action@v7
@@ -185,54 +184,112 @@ jobs:
           cache-to: type=gha,mode=max
 
   notify-gitops:
-    name: Dispatch GitOps Deploy
+    name: Update GitOps Manifests
     needs: docker
     if: startsWith(github.ref, 'refs/tags/v') && needs.docker.result == 'success'
     runs-on: ubuntu-latest
     permissions: {}
     steps:
-      - name: Trigger repository_dispatch
+      - name: Update GitOps values.yaml
         env:
-          REPOS: ${{ secrets.GITOPS_DISPATCH_REPO }}
-          TOKEN: ${{ secrets.GITOPS_DISPATCH_TOKEN }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          GITOPS_TARGETS: ${{ secrets.GITOPS_TARGETS }}
           TAG: ${{ github.ref_name }}
-          IMAGE: ghcr.io/${{ github.repository }}
         run: |
           set -euo pipefail
-          if [[ -z "${REPOS//[[:space:]]/}" || -z "${TOKEN}" ]]; then
-            echo "GitOps dispatch secrets not configured, skipping."
+          if [[ -z "${SSH_PRIVATE_KEY//[[:space:]]/}" || -z "${GITOPS_TARGETS//[[:space:]]/}" ]]; then
+            echo "GitOps deploy secrets not configured, skipping."
             exit 0
           fi
 
-          count=0
-          while IFS= read -r raw_repo || [[ -n "${raw_repo}" ]]; do
-            repo="${raw_repo//$'\r'/}"
-            repo="${repo#"${repo%%[![:space:]]*}"}"
-            repo="${repo%"${repo##*[![:space:]]}"}"
-            if [[ -z "${repo}" ]]; then
+          work_dir=""
+          cleanup() {
+            if [[ -n "${work_dir}" && -d "${work_dir}" ]]; then
+              rm -rf "${work_dir}"
+            fi
+            rm -f "${HOME}/.ssh/gitops_deploy_key"
+          }
+          trap cleanup EXIT
+
+          mkdir -p "${HOME}/.ssh"
+          chmod 700 "${HOME}/.ssh"
+          printf '%s\n' "${SSH_PRIVATE_KEY}" > "${HOME}/.ssh/gitops_deploy_key"
+          chmod 600 "${HOME}/.ssh/gitops_deploy_key"
+          ssh-keyscan -H github.com >> "${HOME}/.ssh/known_hosts"
+          export GIT_SSH_COMMAND="ssh -i ${HOME}/.ssh/gitops_deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes"
+
+          if ! yq --version 2>/dev/null | grep -qE 'mikefarah/yq.*version v4\.'; then
+            arch="$(uname -m)"
+            case "${arch}" in
+              x86_64) yq_arch="amd64" ;;
+              aarch64|arm64) yq_arch="arm64" ;;
+              *)
+                echo "Unsupported architecture for yq: ${arch}" >&2
+                exit 1
+                ;;
+            esac
+            mkdir -p "${HOME}/bin"
+            curl -fsSL "https://github.com/mikefarah/yq/releases/latest/download/yq_linux_${yq_arch}" -o "${HOME}/bin/yq"
+            chmod +x "${HOME}/bin/yq"
+            export PATH="${HOME}/bin:${PATH}"
+          fi
+
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          trim() {
+            local s="$1"
+            s="${s//$'\r'/}"
+            s="${s#"${s%%[![:space:]]*}"}"
+            s="${s%"${s##*[![:space:]]}"}"
+            printf '%s' "${s}"
+          }
+
+          updated=0
+          while IFS= read -r raw_line || [[ -n "${raw_line}" ]]; do
+            line="$(trim "${raw_line}")"
+            if [[ -z "${line}" || "${line}" == \#* ]]; then
               continue
             fi
 
-            echo "::add-mask::${repo}"
-            payload="$(jq -n \
-              --arg tag "${TAG}" \
-              --arg image "${IMAGE}" \
-              --arg sha "${GITHUB_SHA}" \
-              '{event_type:"ratiowatch-release",client_payload:{tag:$tag,image:$image,sha:$sha}}')"
+            IFS='|' read -r raw_repo raw_values_path raw_branch extra <<< "${line}"
+            repo="$(trim "${raw_repo:-}")"
+            values_path="$(trim "${raw_values_path:-}")"
+            branch="$(trim "${raw_branch:-}")"
 
-            http_code="$(curl -s -o /dev/null -w '%{http_code}' -X POST \
-              -H "Accept: application/vnd.github+json" \
-              -H "Authorization: Bearer ${TOKEN}" \
-              -H "X-GitHub-Api-Version: 2022-11-28" \
-              -H "Content-Type: application/json" \
-              -d "${payload}" \
-              "https://api.github.com/repos/${repo}/dispatches" || true)"
+            if [[ -n "${repo}" ]]; then
+              echo "::add-mask::${repo}"
+            fi
+            if [[ -n "${values_path}" ]]; then
+              echo "::add-mask::${values_path}"
+            fi
 
-            if [[ "${http_code}" != "204" ]]; then
-              echo "Dispatch failed with HTTP ${http_code}" >&2
+            if [[ -z "${repo}" || -z "${values_path}" || -n "${extra:-}" ]]; then
+              echo "Invalid GITOPS_TARGETS entry format (expected repo|values_path[|branch])." >&2
               exit 1
             fi
-            count=$((count + 1))
-          done <<< "${REPOS}"
+            if [[ -z "${branch}" ]]; then
+              branch="main"
+            fi
 
-          echo "Dispatched ${count} target(s) for ${TAG}."
+            work_dir="$(mktemp -d)"
+            git clone --depth 1 --branch "${branch}" -q "${repo}" "${work_dir}"
+
+            if [[ ! -f "${work_dir}/${values_path}" ]]; then
+              echo "Target values file not found in repository." >&2
+              exit 1
+            fi
+
+            yq e '.image.tag = strenv(TAG)' -i "${work_dir}/${values_path}"
+
+            if ! git -C "${work_dir}" diff --quiet -- "${values_path}"; then
+              git -C "${work_dir}" commit -qm "chore(ratiowatch): bump image tag to ${TAG}" -- "${values_path}"
+              git -C "${work_dir}" push -q origin "HEAD:${branch}"
+              updated=$((updated + 1))
+            fi
+
+            rm -rf "${work_dir}"
+            work_dir=""
+          done <<< "${GITOPS_TARGETS}"
+
+          echo "Updated ${updated} target(s) for ${TAG}."
