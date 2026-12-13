@@ -6,9 +6,11 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/bytedance/sonic"
+	"github.com/origincoder-org/ratiowatch/shared/buildinfo"
 )
 
 const (
@@ -40,8 +42,9 @@ const (
 	// (软屏蔽下架页面的彻底隔离指令)
 	RobotsNoindexNofollow = "noindex, nofollow"
 
-	maxSEOTitleRunes = 72
-	maxSEODescRunes  = 158
+	maxSEOTitleRunes       = 72
+	maxSEODescRunes        = 158
+	defaultSoftwareVersion = "1.0.0"
 
 	RouteHomeZH            = "/"
 	RouteGuideZH           = "/guide"
@@ -192,7 +195,7 @@ var routeSEOSpecs = map[string]routeSEOSpec{
 		zhRoute:     RouteSitesZH,
 		enRoute:     RouteSitesEN,
 		title:       "Public Relay Ratio Directory | RatioWatch",
-		description: "Browse objective, verifiable Sub2API and New API public group multipliers tracked without API keys. Filter by protocol, 30-day zero hikes, or official verification.",
+		description: "Browse verifiable Sub2API and New API public group multipliers tracked without API keys. Filter by protocol, 30-day zero hikes, or official verification.",
 		ogType:      "website",
 		ogLocale:    "en_US",
 		siteName:    "RatioWatch",
@@ -203,7 +206,7 @@ var routeSEOSpecs = map[string]routeSEOSpec{
 		zhRoute:     RouteCompareVeridropZH,
 		enRoute:     RouteCompareVeridropEN,
 		title:       "Veridrop vs RatioWatch: Model Verification & Ratio Tracking",
-		description: "Objective comparison of Veridrop and RatioWatch: verify real model quality with Veridrop, then track Sub2API and New API multiplier hikes keyless with RatioWatch.",
+		description: "Compare Veridrop and RatioWatch: verify real model quality with Veridrop, then track Sub2API and New API multiplier hikes keyless with RatioWatch.",
 		ogType:      "article",
 		ogLocale:    "en_US",
 		siteName:    "RatioWatch",
@@ -214,7 +217,7 @@ var routeSEOSpecs = map[string]routeSEOSpec{
 		zhRoute:     RouteReportsZH,
 		enRoute:     RouteReportsEN,
 		title:       "Monthly Relay Ratio Reports | RatioWatch",
-		description: "Explore monthly anonymized observation reports aggregating Sub2API and New API multiplier hikes, zero-hike stability rates, and group rename or removal events.",
+		description: "Explore monthly anonymized reports aggregating Sub2API and New API multiplier hikes, zero-hike stability rates, and group rename or removal events.",
 		ogType:      "website",
 		ogLocale:    "en_US",
 		siteName:    "RatioWatch",
@@ -627,7 +630,25 @@ func truncateRunes(s string, maxRunes int) string {
 	if maxRunes <= 1 {
 		return string(runes[:maxRunes])
 	}
-	return strings.TrimRight(string(runes[:maxRunes-1]), " |-,·—") + "…"
+	cut := maxRunes - 1
+	// Backtrack to the nearest word boundary for Latin/ASCII words so English prose is never sliced mid-word
+	// (对英文/拉丁词在单词边界回退截断，避免在单词中间切碎)
+	if cut > 0 && isLatinWordRune(runes[cut-1]) && isLatinWordRune(runes[cut]) {
+		for i := cut - 1; i >= cut/2; i-- {
+			if !isLatinWordRune(runes[i]) {
+				cut = i
+				break
+			}
+		}
+	}
+	return strings.TrimRight(string(runes[:cut]), " |-,·—:;.") + "…"
+}
+
+func isLatinWordRune(r rune) bool {
+	if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '\'' {
+		return true
+	}
+	return unicode.Is(unicode.Latin, r)
 }
 
 func normalizeBaseURL(raw string) string {
@@ -647,10 +668,18 @@ func joinRouteURL(base, route string) string {
 
 // JSON-LD schema structs marshaled strictly via sonic.ConfigStd (zero string concatenation, zero fabricated ratings)
 // (JSON-LD 结构体定义，严格经 sonic.ConfigStd 序列化，严禁手拼 JSON 或虚构评分)
+type ldImageObject struct {
+	Type   string `json:"@type"`
+	URL    string `json:"url"`
+	Width  int    `json:"width"`
+	Height int    `json:"height"`
+}
+
 type ldOrganization struct {
-	Type string `json:"@type"`
-	Name string `json:"name"`
-	URL  string `json:"url"`
+	Type string         `json:"@type"`
+	Name string         `json:"name"`
+	URL  string         `json:"url"`
+	Logo *ldImageObject `json:"logo,omitempty"`
 }
 
 type ldOffer struct {
@@ -667,7 +696,10 @@ type ldSoftwareApplication struct {
 	AlternateName       []string       `json:"alternateName"`
 	ApplicationCategory string         `json:"applicationCategory"`
 	OperatingSystem     string         `json:"operatingSystem"`
+	SoftwareVersion     string         `json:"softwareVersion"`
 	URL                 string         `json:"url"`
+	Image               string         `json:"image"`
+	SameAs              []string       `json:"sameAs"`
 	License             string         `json:"license"`
 	CodeRepository      string         `json:"codeRepository"`
 	InLanguage          string         `json:"inLanguage"`
@@ -802,25 +834,44 @@ type ldBreadcrumbList struct {
 	ItemListElement []ldBreadcrumbItem `json:"itemListElement"`
 }
 
-func defaultLDOrg() ldOrganization {
+func defaultLDOrg(baseURL string) ldOrganization {
+	base := normalizeBaseURL(baseURL)
 	return ldOrganization{
 		Type: "Organization",
 		Name: "origincoder-org",
 		URL:  RepoURL,
+		Logo: &ldImageObject{
+			Type:   "ImageObject",
+			URL:    base + "/favicon-192x192.png",
+			Width:  192,
+			Height: 192,
+		},
 	}
 }
 
+func resolveSoftwareVersion() string {
+	v := strings.TrimSpace(buildinfo.Get().Version)
+	if v == "" || strings.EqualFold(v, "dev") || strings.EqualFold(v, "unknown") {
+		return defaultSoftwareVersion
+	}
+	return v
+}
+
 func buildHomeJSONLD(meta SEOMeta, baseURL string, home HomeContent) ([]template.HTML, error) {
-	org := defaultLDOrg()
+	base := normalizeBaseURL(baseURL)
+	org := defaultLDOrg(base)
 
 	app := ldSoftwareApplication{
 		Context:             "https://schema.org",
 		Type:                "SoftwareApplication",
 		Name:                meta.SiteName,
-		AlternateName:       []string{"倍率监控服务 RatioWatch", "RatioWatch", "origincoder-org/ratiowatch"},
+		AlternateName:       []string{"倍率监控服务 RatioWatch", "RatioWatch", "RatioWatch (AI API Relay Ratio Monitor)", "origincoder-org/ratiowatch"},
 		ApplicationCategory: "DeveloperApplication",
 		OperatingSystem:     "Web, Linux, macOS, Windows, Docker, Kubernetes",
+		SoftwareVersion:     resolveSoftwareVersion(),
 		URL:                 meta.Canonical,
+		Image:               base + "/og-cover.png",
+		SameAs:              []string{RepoURL},
 		License:             LicenseURL,
 		CodeRepository:      RepoURL,
 		InLanguage:          meta.Lang,
@@ -840,7 +891,7 @@ func buildHomeJSONLD(meta SEOMeta, baseURL string, home HomeContent) ([]template
 		Type:        "WebSite",
 		Name:        meta.SiteName,
 		Alternate:   []string{"倍率监控服务 RatioWatch", "RatioWatch"},
-		URL:         normalizeBaseURL(baseURL) + "/",
+		URL:         base + "/",
 		InLanguage:  []string{"zh-CN", "en"},
 		Description: meta.Description,
 		Publisher:   org,
@@ -868,7 +919,7 @@ func buildHomeJSONLD(meta SEOMeta, baseURL string, home HomeContent) ([]template
 }
 
 func buildDocJSONLD(meta SEOMeta, baseURL string, doc DocContent) ([]template.HTML, error) {
-	org := defaultLDOrg()
+	org := defaultLDOrg(baseURL)
 
 	steps := make([]ldHowToStep, 0, len(doc.Sections))
 	for idx, sec := range doc.Sections {
@@ -933,7 +984,7 @@ func buildDocJSONLD(meta SEOMeta, baseURL string, doc DocContent) ([]template.HT
 }
 
 func buildSitesJSONLD(meta SEOMeta, baseURL string, items []PublicSiteSummary, isEN bool) ([]template.HTML, error) {
-	org := defaultLDOrg()
+	org := defaultLDOrg(baseURL)
 	base := normalizeBaseURL(baseURL)
 
 	collection := ldCollectionPage{
@@ -996,7 +1047,7 @@ func buildSitesJSONLD(meta SEOMeta, baseURL string, items []PublicSiteSummary, i
 }
 
 func buildSiteProfileJSONLD(meta SEOMeta, baseURL string, profile *PublicSiteProfile, isEN bool) ([]template.HTML, error) {
-	org := defaultLDOrg()
+	org := defaultLDOrg(baseURL)
 	base := normalizeBaseURL(baseURL)
 
 	modDate := FormatDateUTC(profile.Site.UpdatedAt, LastModifiedDate)
@@ -1074,7 +1125,7 @@ func buildSiteProfileJSONLD(meta SEOMeta, baseURL string, profile *PublicSitePro
 }
 
 func buildSnapshotJSONLD(meta SEOMeta, baseURL string, snap *PublicSnapshotDetail, isEN bool) ([]template.HTML, error) {
-	org := defaultLDOrg()
+	org := defaultLDOrg(baseURL)
 	base := normalizeBaseURL(baseURL)
 
 	dataset := ldDataset{
@@ -1133,7 +1184,7 @@ func buildSnapshotJSONLD(meta SEOMeta, baseURL string, snap *PublicSnapshotDetai
 }
 
 func buildCompareJSONLD(meta SEOMeta, baseURL string, content CompareContent, isEN bool) ([]template.HTML, error) {
-	org := defaultLDOrg()
+	org := defaultLDOrg(baseURL)
 	base := normalizeBaseURL(baseURL)
 
 	article := ldArticle{
@@ -1197,7 +1248,7 @@ func buildCompareJSONLD(meta SEOMeta, baseURL string, content CompareContent, is
 }
 
 func buildReportsIndexJSONLD(meta SEOMeta, baseURL string, reports []PublicReportSummary, isEN bool) ([]template.HTML, error) {
-	org := defaultLDOrg()
+	org := defaultLDOrg(baseURL)
 	base := normalizeBaseURL(baseURL)
 
 	collection := ldCollectionPage{
@@ -1260,7 +1311,7 @@ func buildReportsIndexJSONLD(meta SEOMeta, baseURL string, reports []PublicRepor
 }
 
 func buildReportDetailJSONLD(meta SEOMeta, baseURL string, report *PublicReportDetail, isEN bool) ([]template.HTML, error) {
-	org := defaultLDOrg()
+	org := defaultLDOrg(baseURL)
 	base := normalizeBaseURL(baseURL)
 
 	pubDate := FormatDateUTC(report.Summary.PublishedAt, LastModifiedDate)

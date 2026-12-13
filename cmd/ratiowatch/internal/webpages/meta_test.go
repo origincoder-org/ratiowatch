@@ -25,6 +25,15 @@ func TestBuildSEOMetaStaticRoutesUniquenessAndBounds(t *testing.T) {
 		}
 		assertCleanMetaBounds(t, route, meta)
 
+		// Static public pages must have complete, untruncated descriptions without trailing ellipsis
+		// (全部静态公开页描述须在上限内自然收尾，禁止以省略号截断或半词切断)
+		if strings.HasSuffix(meta.Description, "…") || strings.HasSuffix(meta.Description, "...") {
+			t.Errorf("route %q: static description must not be truncated with ellipsis: %q", route, meta.Description)
+		}
+		if spec, ok := routeSEOSpecs[route]; ok && meta.Description != strings.Join(strings.Fields(strings.TrimSpace(spec.description)), " ") {
+			t.Errorf("route %q: static description was unexpectedly truncated (spec=%d runes): %q", route, utf8.RuneCountInString(spec.description), meta.Description)
+		}
+
 		if prev, dup := seenTitles[meta.Title]; dup {
 			t.Errorf("duplicate title between %q and %q: %q", prev, route, meta.Title)
 		}
@@ -247,5 +256,57 @@ func TestIntegerFormatHelpers(t *testing.T) {
 	}
 	if got := FormatPercentRatio(29, 42); got != "69.0%" {
 		t.Errorf("FormatPercentRatio(29, 42) = %q, want 69.0%%", got)
+	}
+}
+
+func TestTruncateRunesWordBoundaryGuard(t *testing.T) {
+	cases := []struct {
+		name     string
+		input    string
+		maxRunes int
+		want     string
+	}{
+		{
+			name:     "fits_without_truncation",
+			input:    "Short complete sentence.",
+			maxRunes: 50,
+			want:     "Short complete sentence.",
+		},
+		{
+			name:     "english_breaks_at_word_boundary",
+			input:    "Browse verifiable Sub2API public group multipliers or official verification.",
+			maxRunes: 70,
+			want:     "Browse verifiable Sub2API public group multipliers or official…",
+		},
+		{
+			name:     "english_exact_word_end_keeps_whole_word",
+			input:    "RatioWatch monitors public relay ratios cleanly.",
+			maxRunes: 20,
+			want:     "RatioWatch monitors…",
+		},
+		{
+			name:     "cjk_cuts_cleanly_without_spaces",
+			input:    "倍率监控服务持续追踪公开中转站分组倍率涨跌记录",
+			maxRunes: 12,
+			want:     "倍率监控服务持续追踪公…",
+		},
+		{
+			name:     "single_long_token_falls_back_gracefully",
+			input:    "superlongunbrokenidentifierwithoutanyseparatorsatall",
+			maxRunes: 20,
+			want:     "superlongunbrokenid…",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := truncateRunes(tc.input, tc.maxRunes)
+			if utf8.RuneCountInString(got) > tc.maxRunes {
+				t.Errorf("truncateRunes(%q, %d) rune count %d exceeds %d: %q", tc.input, tc.maxRunes, utf8.RuneCountInString(got), tc.maxRunes, got)
+			}
+			if got != tc.want {
+				t.Errorf("truncateRunes(%q, %d) = %q, want %q", tc.input, tc.maxRunes, got, tc.want)
+			}
+		})
 	}
 }

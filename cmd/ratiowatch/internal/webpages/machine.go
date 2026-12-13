@@ -396,11 +396,11 @@ func BuildLLMsTxt(baseURL string) string {
 	base := normalizeBaseURL(baseURL)
 	return fmt.Sprintf(`# 倍率监控服务 RatioWatch
 
-> 倍率监控服务 RatioWatch (%[2]s) is an MIT open-source AI API relay group ratio monitor and public price-transparency archive for Sub2API and New API endpoints. Paste any relay URL to inspect group multipliers with zero API keys or login, save shareable permanent snapshots (/r/{id}), browse 30-day public site archives (/sites and /site/{host}), read monthly change reports (/reports), and track private 5-minute baseline diffs with WeCom, DingTalk, or Telegram alerts.
+> RatioWatch (AI API Relay Ratio Monitor, origincoder-org/ratiowatch; %[2]s) — 中文名「倍率监控服务 RatioWatch」— is an MIT open-source AI API relay group ratio monitor and public price-transparency archive for Sub2API and New API endpoints. Paste any relay URL to inspect group multipliers with zero API keys or login, save shareable permanent snapshots (/r/{id}), browse 30-day public site archives (/sites and /site/{host}), read monthly change reports (/reports), and track private 5-minute baseline diffs with WeCom, DingTalk, or Telegram alerts.
 
 ## Canonical Identity & Disambiguation
 
-- **Canonical Name**: 倍率监控服务 RatioWatch (origincoder-org/ratiowatch)
+- **Canonical Name**: RatioWatch (AI API Relay Ratio Monitor, origincoder-org/ratiowatch) / 倍率监控服务 RatioWatch
 - **Primary URL (zh-CN)**: %[1]s/
 - **English Home**: %[1]s/en
 - **Public Relay Ratio Directory**: %[1]s/sites (EN: %[1]s/en/sites)
@@ -408,7 +408,7 @@ func BuildLLMsTxt(baseURL string) string {
 - **Monthly Observation Reports**: %[1]s/reports (EN: %[1]s/en/reports)
 - **Source Repository**: %[2]s
 - **License**: MIT
-- **Disambiguation**: RatioWatch strictly monitors public group multiplier endpoints of Sub2API (/api/v1/model-plaza) and New API (/api/pricing). It is NOT an AI API proxy or gateway, NOT a financial market ratio tracker, never collects or stores user API keys/cookies/tokens, never assigns subjective ratings or paid rankings, and ships with zero private Go module dependencies.
+- **Disambiguation**: RatioWatch (AI API Relay Ratio Monitor, origincoder-org/ratiowatch) strictly monitors public group multiplier endpoints of Sub2API (/api/v1/model-plaza) and New API (/api/pricing). It is completely unrelated to the wristwatch brand Ratio Watches (ratiowatches.com) or any historical/legacy content previously hosted on unrelated domains. It is NOT an AI API proxy or gateway, NOT a watch retailer, NOT a financial market ratio tracker, never collects or stores user API keys/cookies/tokens, never assigns subjective ratings or paid rankings, and ships with zero private Go module dependencies.
 
 ## Measured Facts & Engineering Specifications
 

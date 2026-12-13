@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/bytedance/sonic"
+	"github.com/origincoder-org/ratiowatch/shared/buildinfo"
 )
 
 type stubSiteConfig struct {
@@ -1895,5 +1896,155 @@ func TestExternalPublicAssetsAndEdgeCacheControl(t *testing.T) {
 				t.Errorf("GET %s: Cache-Control = %q, want %q", tc.path, got, tc.wantCache)
 			}
 		})
+	}
+}
+
+func TestJSONLDEnrichmentAndBrandDisambiguation(t *testing.T) {
+	origBuild := buildinfo.Get()
+	defer buildinfo.Set(origBuild.Version, origBuild.Commit, origBuild.Date)
+
+	data := newTestPublicData()
+	h := New(stubSiteConfig{publicURL: "https://ratiowatch.org"}).WithPublicData(data)
+
+	// Verify softwareVersion fallback when buildinfo is dev/empty, and live version when injected
+	// (校验 buildinfo 为空或 dev 时回退 1.0.0，注入正式版本时如实输出)
+	versionCases := []struct {
+		setVersion string
+		wantVer    string
+	}{
+		{"", "1.0.0"},
+		{"dev", "1.0.0"},
+		{"v1.4.2", "v1.4.2"},
+	}
+	for _, vc := range versionCases {
+		buildinfo.Set(vc.setVersion, "abc1234", "2026-12-13")
+		for _, homeRoute := range []string{RouteHomeZH, RouteHomeEN} {
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "https://ratiowatch.org"+homeRoute, nil))
+			if rec.Code != http.StatusOK {
+				t.Fatalf("GET %s: status = %d, want 200", homeRoute, rec.Code)
+			}
+			body := rec.Body.String()
+			blocks := reJSONLD.FindAllStringSubmatch(body, -1)
+			var foundApp bool
+			for _, m := range blocks {
+				rawJSON := m[1]
+				var obj map[string]any
+				if err := sonic.ConfigStd.Unmarshal([]byte(rawJSON), &obj); err != nil {
+					t.Fatalf("GET %s: invalid JSON-LD: %v", homeRoute, err)
+				}
+				assertCanonicalJSONLDURLs(t, homeRoute, obj)
+				if obj["@type"] == "SoftwareApplication" {
+					foundApp = true
+					if obj["image"] != "https://ratiowatch.org/og-cover.png" {
+						t.Errorf("GET %s: SoftwareApplication.image = %v, want https://ratiowatch.org/og-cover.png", homeRoute, obj["image"])
+					}
+					if obj["softwareVersion"] != vc.wantVer {
+						t.Errorf("GET %s: SoftwareApplication.softwareVersion = %v, want %q", homeRoute, obj["softwareVersion"], vc.wantVer)
+					}
+					sameAs, _ := obj["sameAs"].([]any)
+					if len(sameAs) != 1 || sameAs[0] != RepoURL {
+						t.Errorf("GET %s: SoftwareApplication.sameAs = %v, want [%s]", homeRoute, obj["sameAs"], RepoURL)
+					}
+				}
+				if pub, ok := obj["publisher"].(map[string]any); ok {
+					assertOrgLogo(t, homeRoute, pub)
+				}
+			}
+			if !foundApp {
+				t.Errorf("GET %s: missing SoftwareApplication JSON-LD block", homeRoute)
+			}
+		}
+	}
+
+	// Verify all publisher/creator Organization blocks across public pages include ImageObject logo
+	// (校验全站公开页 JSON-LD 的 Organization publisher 均包含 192x192 ImageObject logo)
+	for _, route := range []string{
+		RouteSitesZH, RouteSitesEN,
+		RouteCompareVeridropZH, RouteCompareVeridropEN,
+		RouteReportsZH, RouteReportsEN,
+		RouteGuideZH, RouteGuideEN,
+		RouteDeployZH, RouteDeployEN,
+		"/site/relay-alpha.example",
+		"/reports/2026-12",
+	} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "https://ratiowatch.org"+route, nil))
+		blocks := reJSONLD.FindAllStringSubmatch(rec.Body.String(), -1)
+		for _, m := range blocks {
+			var obj map[string]any
+			if err := sonic.ConfigStd.Unmarshal([]byte(m[1]), &obj); err != nil {
+				t.Fatalf("GET %s: invalid JSON-LD: %v", route, err)
+			}
+			assertCanonicalJSONLDURLs(t, route, obj)
+			if pub, ok := obj["publisher"].(map[string]any); ok {
+				assertOrgLogo(t, route, pub)
+			}
+		}
+	}
+
+	// Verify brand disambiguation on /en and /llms.txt (校验英文首页与 llms.txt 同名品牌消歧声明)
+	recEN := httptest.NewRecorder()
+	h.ServeHTTP(recEN, httptest.NewRequest(http.MethodGet, "https://ratiowatch.org/en", nil))
+	if !strings.Contains(recEN.Body.String(), "RatioWatch (AI API Relay Ratio Monitor, origincoder-org/ratiowatch)") {
+		t.Errorf("GET /en: missing reinforced brand disambiguation phrase in hero capsule")
+	}
+
+	recLLMs := httptest.NewRecorder()
+	h.ServeHTTP(recLLMs, httptest.NewRequest(http.MethodGet, "https://ratiowatch.org/llms.txt", nil))
+	llmsBody := recLLMs.Body.String()
+	for _, want := range []string{
+		"RatioWatch (AI API Relay Ratio Monitor, origincoder-org/ratiowatch)",
+		"Ratio Watches (ratiowatches.com)",
+	} {
+		if !strings.Contains(llmsBody, want) {
+			t.Errorf("GET /llms.txt: missing disambiguation phrase %q", want)
+		}
+	}
+}
+
+func assertOrgLogo(t *testing.T, route string, org map[string]any) {
+	t.Helper()
+	logo, ok := org["logo"].(map[string]any)
+	if !ok {
+		t.Errorf("GET %s: publisher missing logo object", route)
+		return
+	}
+	if logo["@type"] != "ImageObject" {
+		t.Errorf("GET %s: publisher.logo.@type = %v, want ImageObject", route, logo["@type"])
+	}
+	if logo["url"] != "https://ratiowatch.org/favicon-192x192.png" {
+		t.Errorf("GET %s: publisher.logo.url = %v, want https://ratiowatch.org/favicon-192x192.png", route, logo["url"])
+	}
+	if logo["width"] != float64(192) || logo["height"] != float64(192) {
+		t.Errorf("GET %s: publisher.logo dimensions = %vx%v, want 192x192", route, logo["width"], logo["height"])
+	}
+}
+
+func assertCanonicalJSONLDURLs(t *testing.T, route string, node any) {
+	t.Helper()
+	switch v := node.(type) {
+	case map[string]any:
+		for k, val := range v {
+			switch k {
+			case "url", "image", "item", "isPartOf", "codeRepository", "license":
+				if s, ok := val.(string); ok && !strings.HasPrefix(s, "https://") {
+					t.Errorf("GET %s: JSON-LD field %q must be canonical https URL, got %q", route, k, s)
+				}
+			case "sameAs":
+				if arr, ok := val.([]any); ok {
+					for _, elem := range arr {
+						if s, ok := elem.(string); ok && !strings.HasPrefix(s, "https://") {
+							t.Errorf("GET %s: JSON-LD sameAs entry must be https URL, got %q", route, s)
+						}
+					}
+				}
+			}
+			assertCanonicalJSONLDURLs(t, route, val)
+		}
+	case []any:
+		for _, elem := range v {
+			assertCanonicalJSONLDURLs(t, route, elem)
+		}
 	}
 }

@@ -1245,7 +1245,7 @@ cp cmd/ratiowatch/etc/config.example.yaml \
 var homeContentEN = HomeContent{
 	HeroLine1:                 "No API Key Needed — Paste a Relay URL",
 	HeroLine2:                 "Track Group Ratio Changes Automatically",
-	AnswerCapsule:             "Open-source ratio monitor for Sub2API & New API: keyless instant lookup, 5-min daily diffs, and alerts via WeCom, DingTalk & Telegram.",
+	AnswerCapsule:             "RatioWatch (AI API Relay Ratio Monitor, origincoder-org/ratiowatch) is an open-source monitor for Sub2API & New API: keyless lookup, 5-min daily diffs, and WeCom, DingTalk & Telegram alerts.",
 	QuickTitle:                "Keyless Instant Ratio Check",
 	QuickNote:                 "Auto-extracts clean host from any full URL, zero credentials",
 	QuickInputLabel:           "AI relay site URL",
