@@ -1,0 +1,47 @@
+# RatioWatch Docker start-up configuration.
+# Loaded with go-zero conf.UseEnv(): ${VAR} placeholders are expanded from container environment variables.
+# Only start-up items live here; all 7 runtime groups (site, auth, turnstile, probe, notify, proxy, public)
+# live in PostgreSQL settings table and hot-reload from /app/admin (RATIOWATCH_* seeds missing keys on first boot).
+
+Name: ratiowatch
+Host: 0.0.0.0
+Port: 8800
+Mode: pro
+MaxBytes: 1048576
+
+# Keep go-zero built-in middlewares off so RatioWatch's own error envelope and access log middleware stay authoritative.
+Middlewares:
+  MaxConns: false
+  Breaker: false
+  Timeout: false
+  Log: false
+
+Log:
+  ServiceName: ratiowatch
+  Mode: console
+  Level: info
+  Stat: false
+
+Database:
+  Driver: postgres
+  DSN: "host=postgres port=5432 user=${POSTGRES_USER} password=${POSTGRES_PASSWORD} dbname=${POSTGRES_DB} sslmode=disable TimeZone=Asia/Shanghai"
+  AutoMigrate: true
+
+Redis:
+  Addrs:
+    - redis:6379
+  DB: 0
+
+# AES-256-GCM keyring for secret settings and alert channel credentials (each key must be base64 of 32 random bytes).
+# Keep retired keys under Keys when rotating so historical ciphertexts remain readable.
+Secrets:
+  Current: k1
+  Keys:
+    k1: "${RATIOWATCH_SECRET_K1}"
+
+# Optional startup default administrator bootstrap (leave empty to keep "first registered user becomes admin").
+# Populated directly from RATIOWATCH_ADMIN_EMAIL / RATIOWATCH_ADMIN_PASSWORD / RATIOWATCH_ADMIN_NAME env vars.
+Admin:
+  Email: ""
+  Password: ""
+  Name: ""

@@ -1,0 +1,62 @@
+{{define "content"}}
+{{$r := .Reports}}
+<section class="doc-hero" aria-labelledby="reports-heading">
+  <div class="container">
+    <nav class="breadcrumb" aria-label="{{$r.BreadcrumbAria}}">
+      <a href="{{.Nav.HomeHref}}">{{$r.BreadcrumbHome}}</a>
+      <span aria-hidden="true">/</span>
+      <span aria-current="page">{{$r.BreadcrumbCurrent}}</span>
+    </nav>
+
+    <h1 id="reports-heading" class="doc-hero-h1">{{$r.H1}}</h1>
+    <p class="doc-capsule">{{$r.AnswerCapsule}}</p>
+    <div class="doc-hero-meta">
+      {{range $r.MetaBadges}}<span class="badge {{.Class}}">{{.Label}}</span>{{end}}
+    </div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="container">
+    {{if $r.Reports}}
+    <div class="reports-list-grid">
+      {{range $card := $r.Reports}}
+      <article class="geo-card report-summary-card">
+        <div class="report-card-top">
+          <span class="badge badge-pri mono">{{$card.MonthKey}}</span>
+          <span class="report-pub-date mono">{{$card.PublishedDate}}</span>
+        </div>
+        <h2 class="report-card-title">
+          <a href="{{$card.DetailHref}}">{{$card.Title}}</a>
+        </h2>
+        <p class="report-card-desc">{{$card.Summary}}</p>
+        <div class="report-card-stats">
+          <div class="report-stat-pill">
+            <span>{{$r.SitesMetricLabel}}</span>
+            <strong class="mono">{{$card.SitesCount}}</strong>
+          </div>
+          <div class="report-stat-pill">
+            <span>{{$r.ZeroMetricLabel}}</span>
+            <strong class="mono is-ok">{{$card.ZeroHikePct}}</strong>
+          </div>
+          <div class="report-stat-pill">
+            <span>{{$r.EventsMetricLabel}}</span>
+            <strong class="mono">{{$card.EventsTotal}}</strong>
+          </div>
+        </div>
+        <div class="report-card-foot">
+          <a class="btn btn-sm btn-soft" href="{{$card.DetailHref}}">{{$r.ReadMoreLabel}} →</a>
+        </div>
+      </article>
+      {{end}}
+    </div>
+    {{else}}
+    <div class="geo-empty-card">
+      <h2 class="geo-empty-title">{{$r.EmptyTitle}}</h2>
+      <p class="geo-empty-body">{{$r.EmptyBody}}</p>
+      <a class="btn btn-primary" href="{{$r.EmptyCTAHref}}">{{$r.EmptyCTALabel}}</a>
+    </div>
+    {{end}}
+  </div>
+</section>
+{{end}}

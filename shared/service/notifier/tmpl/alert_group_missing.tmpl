@@ -1,0 +1,13 @@
+### ⚠️ <font color="warning">{{if eq (proto .Protocol) "Sub2API"}}已关注分组已被站长下架{{else}}已关注分组下架或改名{{end}}</font>
+> 消失分组 `{{raw .GroupName}}` · {{if .Candidates}}同期候选 **{{with index .Candidates 0}}{{raw .Name}}（{{ratio .RatioMicros}}×）{{end}}**{{if gt (len .Candidates) 1}} 等 {{len .Candidates}} 个{{end}}{{else if eq (proto .Protocol) "Sub2API"}}公开倍率接口未找到该分组 ID{{else}}暂无新增未关注候选分组{{end}}
+
+**监控目标**
+- 站点：`{{raw .SiteHost}}`（{{raw (proto .Protocol)}}）
+- 消失分组：`{{raw .GroupName}}`
+
+**异常详情**
+- 原因：{{if eq (proto .Protocol) "Sub2API"}}本次探测未在公开倍率接口中找到该分组 ID，站长可能已下架该分组{{else}}本次探测未在公开倍率接口中找到该分组，可能已被站长改名或下架{{end}}
+- 同期候选：{{if .Candidates}}{{range $i, $c := .Candidates}}{{if $i}}、{{end}}{{if eq $i 0}}**{{raw $c.Name}}（{{ratio $c.RatioMicros}}×）**{{else}}{{raw $c.Name}}（{{ratio $c.RatioMicros}}×）{{end}}{{end}}{{else}}暂无新增未关注分组{{end}}
+
+> 💡 {{if eq (proto .Protocol) "Sub2API"}}请前往倍率监控服务控制台核对站点分组列表，确认下架后可移除该分组或改选其他可用分组{{else}}请前往倍率监控服务控制台确认是否改名，执行「一键改绑」可自动承接近 30 天历史曲线与原上限阈值{{end}}
+> <font color="comment">倍率监控服务 RatioWatch · {{when .NotificationTime}} CST</font>

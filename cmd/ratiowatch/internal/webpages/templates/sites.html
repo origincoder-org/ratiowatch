@@ -1,0 +1,136 @@
+{{define "content"}}
+{{$s := .Sites}}
+<section class="doc-hero" aria-labelledby="sites-heading">
+  <div class="container">
+    <nav class="breadcrumb" aria-label="{{$s.BreadcrumbAria}}">
+      <a href="{{.Nav.HomeHref}}">{{$s.BreadcrumbHome}}</a>
+      <span aria-hidden="true">/</span>
+      <span aria-current="page">{{$s.BreadcrumbCurrent}}</span>
+    </nav>
+
+    <div class="doc-hero-top">
+      <div>
+        <h1 id="sites-heading" class="doc-hero-h1">{{$s.H1}}</h1>
+        <p class="doc-capsule">{{$s.AnswerCapsule}}</p>
+        <div class="doc-hero-meta">
+          <span class="badge badge-pri">{{$s.MetaTotalBadge}}</span>
+          <span class="badge badge-down">{{$s.MetaZeroHikeBadge}}</span>
+          <span class="badge">{{$s.MetaCadenceBadge}}</span>
+          <span class="badge mono">{{$s.MetaCanonicalNote}}</span>
+        </div>
+      </div>
+      <div class="doc-hero-actions">
+        <a class="btn btn-primary" href="{{$s.HeroCTAHref}}">{{$s.HeroCTALabel}}</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="container">
+    <div class="callout geo-callout-mb">
+      <div>
+        <strong>{{$s.NeutralTitle}}</strong>{{$s.NeutralBody}}
+      </div>
+    </div>
+
+    <form class="filter-bar" method="get" action="{{$s.BaseRoute}}" aria-label="{{$s.FilterAria}}">
+      <input type="hidden" name="protocol" value="{{$s.Filter.Protocol}}">
+      <input type="hidden" name="tag" value="{{$s.Filter.Tag}}">
+
+      <div class="filter-group" role="group" aria-label="{{$s.ColProtocol}}">
+        <a class="filter-pill" href="{{$s.BaseRoute}}{{if or $s.Filter.Tag $s.Filter.Query (ne $s.Filter.Sort "latest")}}?{{if $s.Filter.Tag}}tag={{$s.Filter.Tag}}&{{end}}{{if ne $s.Filter.Sort "latest"}}sort={{$s.Filter.Sort}}&{{end}}{{if $s.Filter.Query}}q={{$s.Filter.Query}}{{end}}{{end}}" aria-pressed="{{if eq $s.Filter.Protocol ""}}true{{else}}false{{end}}">{{$s.ProtoAllLabel}}</a>
+        <a class="filter-pill mono" href="{{$s.BaseRoute}}?protocol=sub2api{{if $s.Filter.Tag}}&tag={{$s.Filter.Tag}}{{end}}{{if ne $s.Filter.Sort "latest"}}&sort={{$s.Filter.Sort}}{{end}}{{if $s.Filter.Query}}&q={{$s.Filter.Query}}{{end}}" aria-pressed="{{if eq $s.Filter.Protocol "sub2api"}}true{{else}}false{{end}}">Sub2API</a>
+        <a class="filter-pill mono" href="{{$s.BaseRoute}}?protocol=newapi{{if $s.Filter.Tag}}&tag={{$s.Filter.Tag}}{{end}}{{if ne $s.Filter.Sort "latest"}}&sort={{$s.Filter.Sort}}{{end}}{{if $s.Filter.Query}}&q={{$s.Filter.Query}}{{end}}" aria-pressed="{{if eq $s.Filter.Protocol "newapi"}}true{{else}}false{{end}}">New API</a>
+      </div>
+
+      <div class="filter-group" role="group" aria-label="{{$s.ColChanges}}">
+        <a class="filter-pill" href="{{$s.BaseRoute}}{{if or $s.Filter.Protocol $s.Filter.Query (ne $s.Filter.Sort "latest")}}?{{if $s.Filter.Protocol}}protocol={{$s.Filter.Protocol}}&{{end}}{{if ne $s.Filter.Sort "latest"}}sort={{$s.Filter.Sort}}&{{end}}{{if $s.Filter.Query}}q={{$s.Filter.Query}}{{end}}{{end}}" aria-pressed="{{if eq $s.Filter.Tag ""}}true{{else}}false{{end}}">{{$s.TagAllLabel}}</a>
+        <a class="filter-pill" href="{{$s.BaseRoute}}?tag=zero_hike{{if $s.Filter.Protocol}}&protocol={{$s.Filter.Protocol}}{{end}}{{if ne $s.Filter.Sort "latest"}}&sort={{$s.Filter.Sort}}{{end}}{{if $s.Filter.Query}}&q={{$s.Filter.Query}}{{end}}" aria-pressed="{{if eq $s.Filter.Tag "zero_hike"}}true{{else}}false{{end}}">{{$s.TagZeroHikeLabel}}</a>
+        <a class="filter-pill" href="{{$s.BaseRoute}}?tag=changed_7d{{if $s.Filter.Protocol}}&protocol={{$s.Filter.Protocol}}{{end}}{{if ne $s.Filter.Sort "latest"}}&sort={{$s.Filter.Sort}}{{end}}{{if $s.Filter.Query}}&q={{$s.Filter.Query}}{{end}}" aria-pressed="{{if eq $s.Filter.Tag "changed_7d"}}true{{else}}false{{end}}">{{$s.TagChanged7dLabel}}</a>
+        <a class="filter-pill" href="{{$s.BaseRoute}}?tag=verified{{if $s.Filter.Protocol}}&protocol={{$s.Filter.Protocol}}{{end}}{{if ne $s.Filter.Sort "latest"}}&sort={{$s.Filter.Sort}}{{end}}{{if $s.Filter.Query}}&q={{$s.Filter.Query}}{{end}}" aria-pressed="{{if eq $s.Filter.Tag "verified"}}true{{else}}false{{end}}">{{$s.TagVerifiedLabel}}</a>
+      </div>
+
+      <div class="filter-controls">
+        <select id="sites-sort" name="sort" class="filter-select" aria-label="{{$s.SortAria}}" data-auto-submit>
+          <option value="latest"{{if eq $s.Filter.Sort "latest"}} selected{{end}}>{{$s.SortLatestLabel}}</option>
+          <option value="observed"{{if eq $s.Filter.Sort "observed"}} selected{{end}}>{{$s.SortObservedLabel}}</option>
+          <option value="changes"{{if eq $s.Filter.Sort "changes"}} selected{{end}}>{{$s.SortChangesLabel}}</option>
+        </select>
+        <input id="sites-search" name="q" class="filter-search" type="search" value="{{$s.Filter.Query}}" placeholder="{{$s.SearchPlaceholder}}" aria-label="{{$s.SearchAria}}">
+        <button type="submit" class="btn btn-sm btn-secondary">{{$s.SearchSubmit}}</button>
+      </div>
+    </form>
+
+    {{if $s.Rows}}
+    <div class="rt-wrapper" tabindex="0" role="region" aria-label="{{$s.TableAria}}">
+      <table class="rt-table" id="public-sites-table">
+        <thead>
+          <tr>
+            <th scope="col">{{$s.ColHost}}</th>
+            <th scope="col">{{$s.ColProtocol}}</th>
+            <th scope="col">{{$s.ColGroups}}</th>
+            <th scope="col">{{$s.ColRange}}</th>
+            <th scope="col">{{$s.ColObserved}}</th>
+            <th scope="col">{{$s.ColChanges}}</th>
+            <th scope="col">{{$s.ColUpdated}}</th>
+            <th scope="col">{{$s.ColActions}}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range $row := $s.Rows}}
+          <tr>
+            <th scope="row">
+              <div class="site-cell">
+                <div class="site-cell-top">
+                  <a href="{{$row.ProfileHref}}" class="site-domain-link">{{$row.Host}}</a>
+                  {{if $row.PartnerLabel}}<span class="badge badge-partner">{{$row.PartnerLabel}}</span>{{end}}
+                  {{if $row.BadgeLabel}}<span class="{{$row.BadgeClass}}">{{$row.BadgeLabel}}</span>{{end}}
+                </div>
+                <span class="site-path">{{$row.RatioPath}}</span>
+              </div>
+            </th>
+            <td data-label="{{$s.ColProtocol}}"><span class="{{$row.ProtocolBadge}}">{{$row.ProtocolLabel}}</span></td>
+            <td data-label="{{$s.ColGroups}}">{{$row.GroupCountText}}</td>
+            <td data-label="{{$s.ColRange}}" class="mono">{{$row.RangeText}}</td>
+            <td data-label="{{$s.ColObserved}}" class="mono">{{$row.ObservedDays}} {{$s.DaysUnit}}</td>
+            <td data-label="{{$s.ColChanges}}"><span class="{{$row.ChangeBadgeCls}}">{{$row.ChangeBadgeText}}</span></td>
+            <td data-label="{{$s.ColUpdated}}" class="mono">{{$row.LastOKShort}}</td>
+            <td data-label="{{$s.ColActions}}">
+              <div class="row-actions">
+                <a class="row-action-link" href="{{$row.ProfileHref}}">{{$s.ViewProfileLabel}}</a>
+                {{if $row.OfficialURL}}<a class="row-action-ext" href="{{$row.OfficialURL}}" target="_blank" rel="{{$row.OfficialLinkRel}}">{{$s.VisitSiteLabel}}</a>{{end}}
+                <button type="button" class="row-action-btn" data-public-recheck="{{$row.Host}}">{{$s.RecheckLabel}}</button>
+              </div>
+            </td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+
+    {{if gt $s.TotalPages 1}}
+    <nav class="pager-bar" aria-label="Pagination">
+      <span class="pager-summary mono">{{$s.PageSummary}}</span>
+      <div class="pager-actions">
+        {{if $s.PrevPageHref}}<a class="btn btn-sm btn-secondary" href="{{$s.PrevPageHref}}">{{$s.PrevPageLabel}}</a>{{end}}
+        {{if $s.NextPageHref}}<a class="btn btn-sm btn-secondary" href="{{$s.NextPageHref}}">{{$s.NextPageLabel}}</a>{{end}}
+      </div>
+    </nav>
+    {{end}}
+    {{else}}
+    <div class="geo-empty-card">
+      <h2 class="geo-empty-title">{{$s.EmptyTitle}}</h2>
+      <p class="geo-empty-body">{{$s.EmptyBody}}</p>
+      <a class="btn btn-primary" href="{{$s.HeroCTAHref}}">{{$s.EmptyCTALabel}}</a>
+    </div>
+    {{end}}
+
+    <div class="callout callout-warn geo-callout-mt">
+      <div>
+        <strong>{{$s.NoticeTitle}}</strong>{{$s.NoticeBodyPrefix}}<button type="button" class="inline-action-btn" data-open-appeal="">{{$s.AppealTriggerText}}</button>{{$s.NoticeBodySuffix}}
+      </div>
+    </div>
+  </div>
+</section>
+{{end}}

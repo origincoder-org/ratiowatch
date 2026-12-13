@@ -1,0 +1,121 @@
+syntax = "v1"
+
+import "../sites/api.api"
+
+type (
+	// 单个已关注分组的今日与基线对比摘要
+	FollowedGroupBrief {
+		Id                   string `json:"id"`                     // 关注分组记录 ID
+		GroupKey             string `json:"group_key"`              // 分组唯一键
+		UpstreamGroupId      int64  `json:"upstream_group_id"`      // 上游分组整型 ID（newapi 为 0）
+		DisplayName          string `json:"display_name"`           // 当前分组展示名
+		PreviousName         string `json:"previous_name"`          // 改名前的原名称（无则为空）
+		Status               string `json:"status"`                 // 分组状态（active / missing）
+		TodayRatioMicros     int64  `json:"today_ratio_micros"`     // 今日最新微倍率
+		BaselineRatioMicros  int64  `json:"baseline_ratio_micros"`  // 对比基线微倍率
+		DeltaBps             int64  `json:"delta_bps"`              // 涨跌幅万分比（+1.00% = +100）
+		Direction            string `json:"direction"`              // 涨跌方向（up / down / flat）
+		HasYesterdayBaseline bool   `json:"has_yesterday_baseline"` // 是否具备昨日基线
+		AlertThresholdMicros int64  `json:"alert_threshold_micros"` // 分组上限微倍率（0 表示未设）
+		ThresholdExceeded    bool   `json:"threshold_exceeded"`     // 当前倍率是否严格超过上限
+	}
+
+	// 关注站点详情项
+	FollowedSiteItem {
+		Id             string               `json:"id"`              // 关注站点 ID
+		Host           string               `json:"host"`            // 站点域名
+		Protocol       string               `json:"protocol"`        // 站点协议（sub2api / newapi）
+		RatioPath      string               `json:"ratio_path"`      // 生效的倍率接口路径
+		IsCustomPath   bool                 `json:"is_custom_path"`  // 是否自定义路径
+		ProxyMode      string               `json:"proxy_mode"`      // 单站出站代理模式（auto / proxy / direct）
+		Status         string               `json:"status"`          // 站点探测状态（active / error）
+		FailStreak     int                  `json:"fail_streak"`     // 连续探测失败次数
+		LastOkAt       int64                `json:"last_ok_at"`      // 最近一次探测成功时间（Unix 秒，0 表示暂无）
+		LastProbeAt    int64                `json:"last_probe_at"`   // 最近一次探测时间（Unix 秒，0 表示暂无）
+		LastError      string               `json:"last_error"`      // 最近一次脱敏错误摘要
+		ChannelIds     []string             `json:"channel_ids"`     // 绑定的报警渠道 ID 列表
+		FollowedGroups []FollowedGroupBrief `json:"followed_groups"` // 已关注的分组摘要列表
+		LatestGroups   []PreviewGroupItem   `json:"latest_groups"`   // 最近一次采集到的全部分组快照
+		RepDeltaBps    int64                `json:"rep_delta_bps"`   // 站点今日代表涨跌幅万分比
+		RepDirection   string               `json:"rep_direction"`   // 站点今日代表涨跌方向（up / down / flat）
+		MissingCount   int                  `json:"missing_count"`   // 缺失态关注分组数量
+	}
+
+	// 查询关注站点清单响应
+	ListFollowsResp {
+		EnabledChannelCount int                `json:"enabled_channel_count"` // 当前已启用报警渠道数量
+		LastProbeAt         int64              `json:"last_probe_at"`         // 全站最近探测时间（Unix 秒，0 表示暂无）
+		ProxyConfigured     bool               `json:"proxy_configured"`      // 服务端是否已配置并启用全局出站代理
+		Sites               []FollowedSiteItem `json:"sites"`                 // 已关注站点列表
+	}
+
+	// 勾选关注分组入参
+	FollowGroupInput {
+		GroupKey             string `json:"group_key" validate:"required,max=255"`    // 分组唯一键
+		UpstreamGroupId      int64  `json:"upstream_group_id,optional"`               // 上游分组整型 ID（选填）
+		DisplayName          string `json:"display_name,optional" validate:"max=255"` // 分组展示名称（选填）
+		AlertThresholdMicros *int64 `json:"alert_threshold_micros,optional"`          // 可选分组上限微倍率（省略、null 或 0 表示不限）
+	}
+
+	// 新建或复活关注站点请求
+	CreateFollowReq {
+		Host       string             `json:"host" validate:"required,max=512"`                   // 站点域名或完整网址
+		Protocol   string             `json:"protocol" validate:"required,max=32"`                // 站点协议（sub2api / newapi）
+		RatioPath  string             `json:"ratio_path,optional" validate:"max=255"`             // 可选自定义倍率接口相对路径
+		ProxyMode  string             `json:"proxy_mode,optional" validate:"max=16"`              // 可选出站代理访问方式（auto / proxy / direct）
+		Groups     []FollowGroupInput `json:"groups" validate:"required,min=1,dive"`              // 勾选关注的分组列表
+		ChannelIds []string           `json:"channel_ids,optional" validate:"max=50,dive,max=64"` // 勾选绑定的报警渠道 ID 列表
+	}
+
+	// 更新关注站点请求
+	UpdateFollowReq {
+		Id             string   `path:"id" validate:"required,max=64"`                      // 关注站点 ID
+		Protocol       *string  `json:"protocol,optional" validate:"omitempty,max=32"`      // 可选更新站点协议（sub2api / newapi）
+		RatioPath      *string  `json:"ratio_path,optional" validate:"omitempty,max=255"`   // 可选更新倍率接口路径（传空串恢复默认）
+		ProxyMode      *string  `json:"proxy_mode,optional" validate:"omitempty,max=16"`    // 可选更新出站代理访问方式（auto / proxy / direct）
+		ChannelIds     []string `json:"channel_ids,optional" validate:"max=50,dive,max=64"` // 可选更新绑定报警渠道 ID 列表
+		UpdateChannels bool     `json:"update_channels,optional"`                           // 是否覆盖更新绑定渠道（允许清空）
+	}
+
+	// 取消关注站点请求
+	DeleteFollowReq {
+		Id string `path:"id" validate:"required,max=64"` // 关注站点 ID
+	}
+
+	// 取消关注站点响应
+	DeleteFollowResp {
+		Ok bool `json:"ok"` // 是否删除成功
+	}
+
+	// newapi 消失分组一键改绑项
+	GroupRebindInput {
+		FromGroupKey  string `json:"from_group_key" validate:"required,max=255"`  // 原缺失分组唯一键
+		ToGroupKey    string `json:"to_group_key" validate:"required,max=255"`    // 目标候选分组唯一键
+		ToDisplayName string `json:"to_display_name,optional" validate:"max=255"` // 目标候选分组展示名（选填）
+	}
+
+	// 编辑已关注分组及一键改绑请求
+	UpdateFollowGroupsReq {
+		Id      string             `path:"id" validate:"required,max=64"`              // 关注站点 ID
+		Groups  []FollowGroupInput `json:"groups,optional" validate:"omitempty,dive"`  // 调整后的关注分组列表（省略时不增删其他分组）
+		Rebinds []GroupRebindInput `json:"rebinds,optional" validate:"omitempty,dive"` // 可选的 newapi 缺失分组一键改绑列表
+	}
+
+	// 单站点详情响应
+	FollowSiteResp {
+		Site FollowedSiteItem `json:"site"` // 关注站点详情
+	}
+
+	// 手动触发单站探测请求
+	ProbeFollowReq {
+		Id string `path:"id" validate:"required,max=64"` // 关注站点 ID
+	}
+
+	// 手动触发单站探测响应
+	ProbeFollowResp {
+		Site            FollowedSiteItem `json:"site"`             // 探测后最新的站点详情
+		GroupCount      int              `json:"group_count"`      // 本次采集到的分组总数
+		AlertsTriggered int              `json:"alerts_triggered"` // 本次新触发的告警条数
+		ProbedAt        int64            `json:"probed_at"`        // 本次探测完成时间（Unix 秒）
+	}
+)

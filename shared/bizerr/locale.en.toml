@@ -1,0 +1,61 @@
+[invalid]
+default = "Some request parameters are invalid. Check them and try again"
+field_invalid = "{{if .Field}}Invalid request parameter: {{.Field}}{{else}}Some request parameters are invalid. Check them and try again{{end}}"
+field_too_long = "{{.Field}} is too long. Use at most {{.Max}} characters"
+reason_required = "Enter a reason"
+site_protocol = "Unsupported site protocol. Choose sub2api or newapi"
+site_path = "Invalid custom ratio path. Start with / and avoid disallowed characters"
+site_host_blocked = "Invalid or blocked site host. Enter a public domain name"
+channel_config = "Alert channel configuration is incomplete or invalid"
+rebind_invalid = "Invalid group rebind. Make sure the source group is missing and the target is available"
+proxy_mode = "Invalid proxy mode. Choose auto, proxy, or direct"
+proxy_not_configured = "Global outbound proxy is not enabled or configured"
+threshold_invalid = "Invalid ratio threshold. Enter a value greater than 0 and up to 10000x"
+captcha_required = "Complete the human verification check before submitting"
+captcha_failed = "Human verification failed or expired. Refresh the check and try again"
+
+[unauthorized]
+default = "Your session has expired. Sign in again"
+invalid_credentials = "Incorrect email or password"
+
+[forbidden]
+default = "You do not have permission to perform this action"
+account_disabled = "This account is disabled. Contact an administrator"
+register_disabled = "New account registration is currently disabled"
+public_feature_disabled = "Public archive features are currently disabled"
+
+[notfound]
+default = "Not found"
+site = "Followed site not found"
+channel = "Alert channel not found"
+group = "Followed group not found"
+public_site = "Public site archive not found"
+public_snapshot = "Public ratio snapshot not found"
+public_report = "Monthly report not found"
+public_appeal = "Appeal record not found"
+
+[conflict]
+default = "The data has changed. Refresh and try again"
+site_already_followed = "This site and ratio path are already followed"
+channel_name_conflict = "An active alert channel of the same kind already uses this name"
+email_already_exists = "This email is already registered. Sign in instead"
+
+[gone]
+public_site_blocked = "This public site archive has been removed following an appeal"
+
+[payload_too_large]
+default = "The request is too large. Trim it and try again"
+
+[too_many_requests]
+default = "Too many requests. Try again later"
+public_recheck_cooldown = "{{if .RetryAfter}}This site is in recheck cooldown. Try again in {{.RetryAfter}} seconds{{else}}This site is in recheck cooldown. Try again later{{end}}"
+
+[internal]
+default = "The service is busy. Try again in a moment"
+
+[not_implemented]
+default = "This feature is not implemented yet"
+
+[bad_gateway]
+probe_failed = "Failed to fetch or parse the upstream ratio endpoint"
+channel_test_failed = "Failed to send the test alert. Check the channel configuration and try again"

@@ -1,0 +1,14 @@
+### 🏷️ <font color="info">已关注分组名称已同步变更</font>
+> `{{raw .PreviousName}}` → **{{raw .GroupName}}**（当前倍率 `{{ratio .TodayMicros}}×`）
+
+**监控目标**
+- 站点：`{{raw .SiteHost}}`（{{raw (proto .Protocol)}}）
+- 原分组名：`{{raw .PreviousName}}`
+- 新分组名：**{{raw .GroupName}}**
+
+**承接状态**
+- 当前倍率：`{{ratio .TodayMicros}}×`
+- 监控承接：已按稳定分组 ID 自动同步，近 30 天历史曲线与上限阈值完整保留
+
+> 💡 请检查业务调用配置中的分组名称是否需要同步修改，避免路由失效
+> <font color="comment">倍率监控服务 RatioWatch · {{when .NotificationTime}} CST</font>

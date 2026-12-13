@@ -1,0 +1,14 @@
+### 🚨 <font color="warning">分组倍率超过设定上限</font>
+> **{{raw .GroupName}}** · `{{ratio .BaselineMicros}}×` → **<font color="warning">{{ratio .TodayMicros}}×</font>**（{{if .HasBaselineChange}}{{if .DirectionLabel}}{{raw .DirectionLabel}} {{end}}{{if .DeltaText}}{{raw .DeltaText}}{{else}}{{delta .DeltaBps}}{{end}}{{else}}较基线持平{{end}} · 超限 +{{ratio .ExceedMicros}}×）
+
+**监控目标**
+- 站点：`{{raw .SiteHost}}`（{{raw (proto .Protocol)}}）
+- 分组：`{{raw .GroupName}}`{{if .PreviousName}}（原名：{{raw .PreviousName}}）{{end}}
+
+**倍率明细**
+- {{if .HasYesterdayBaseline}}昨日基线{{else}}首日参考{{end}}：`{{ratio .BaselineMicros}}×`
+- 今日最新：**<font color="warning">{{ratio .TodayMicros}}×</font>**（{{if .HasBaselineChange}}{{if .DirectionLabel}}{{raw .DirectionLabel}} {{end}}{{if .DeltaText}}{{raw .DeltaText}}{{else}}{{delta .DeltaBps}}{{end}}{{else}}较基线持平{{end}}）
+- 设定上限：`{{ratio .ThresholdMicros}}×`（已超限 +{{ratio .ExceedMicros}}×）
+
+> 💡 请核对调用成本或切换备用分组；回落至 {{ratio .ThresholdMicros}}× 及以下前同倍率不再重复刷屏
+> <font color="comment">倍率监控服务 RatioWatch · {{when .NotificationTime}} CST</font>

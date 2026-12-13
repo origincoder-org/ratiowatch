@@ -1,0 +1,34 @@
+syntax = "v1"
+
+type (
+	// 上游单个分组预览项
+	PreviewGroupItem {
+		GroupKey        string `json:"group_key"`         // 分组唯一键（sub2api 为 id:<id>，newapi 为 name:<name>）
+		UpstreamGroupId int64  `json:"upstream_group_id"` // 上游分组整型 ID（newapi 为 0）
+		Name            string `json:"name"`              // 分组名称
+		RatioMicros     int64  `json:"ratio_micros"`      // 当前微倍率整数（1.00× = 1_000_000）
+	}
+
+	// 实时预览站点分组请求
+	PreviewSiteReq {
+		Authorization   string `header:"Authorization,optional"`               // 可选 Bearer 认证头（已登录用户可覆盖代理模式）
+		Host            string `json:"host" validate:"required,max=512"`       // 站点域名或完整网址
+		Protocol        string `json:"protocol,optional" validate:"max=32"`    // 站点协议（auto / sub2api / newapi，省略时自动识别）
+		RatioPath       string `json:"ratio_path,optional" validate:"max=255"` // 可选自定义倍率接口相对路径
+		ProxyMode       string `json:"proxy_mode,optional" validate:"max=16"`  // 可选出站代理访问方式（auto / proxy / direct）
+		PublishSnapshot bool   `json:"publish_snapshot,optional"`              // 是否生成可分享公开快照并沉淀公开观察档案
+	}
+
+	// 实时预览站点分组响应
+	PreviewSiteResp {
+		Host           string             `json:"host"`                       // 归一化后的站点域名
+		Protocol       string             `json:"protocol"`                   // 命中的站点协议（sub2api / newapi）
+		RatioPath      string             `json:"ratio_path"`                 // 生效的倍率接口路径
+		IsCustomPath   bool               `json:"is_custom_path"`             // 是否使用了自定义路径
+		Groups         []PreviewGroupItem `json:"groups"`                     // 上游返回的分组与当前倍率列表
+		SnapshotId     string             `json:"snapshot_id,omitempty"`      // 公开快照 8 位短码（勾选 publish_snapshot 且成功落库时返回）
+		SnapshotUrl    string             `json:"snapshot_url,omitempty"`     // 可分享永久查价快照路径 /r/{id}
+		SiteProfileUrl string             `json:"site_profile_url,omitempty"` // 对应公开站点透明度档案路径 /site/{host}
+		Reused         bool               `json:"reused,omitempty"`           // 是否命中 10 分钟同内容去重并复用已有快照短码
+	}
+)

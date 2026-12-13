@@ -1,0 +1,17 @@
+{{define "content"}}
+{{$g := .Gone}}
+<section class="section">
+  <div class="container">
+    <div class="gone-card">
+      <span class="badge badge-warn mono">{{$g.CodeBadge}}</span>
+      <h1 class="gone-h1">{{$g.H1}}</h1>
+      <p class="gone-lead">{{$g.Lead}}</p>
+      <p class="gone-detail">{{$g.Detail}}</p>
+      <div class="hero-actions">
+        <a class="btn btn-primary" href="{{$g.SitesHref}}">{{$g.SitesBtnLabel}}</a>
+        <a class="btn btn-secondary" href="{{$g.HomeHref}}">{{$g.HomeBtnLabel}}</a>
+      </div>
+    </div>
+  </div>
+</section>
+{{end}}

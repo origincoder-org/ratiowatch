@@ -1,0 +1,119 @@
+{{define "content"}}
+{{$d := .Doc}}
+<section class="doc-hero" aria-labelledby="doc-heading">
+  <div class="container">
+    <nav class="breadcrumb" aria-label="{{$d.BreadcrumbAria}}">
+      <a href="{{.Nav.HomeHref}}">{{$d.BreadcrumbHome}}</a>
+      <span aria-hidden="true">/</span>
+      <span aria-current="page">{{$d.BreadcrumbCurrent}}</span>
+    </nav>
+    <h1 id="doc-heading" class="doc-hero-h1">{{$d.H1}}</h1>
+    <p class="doc-capsule">{{$d.AnswerCapsule}}</p>
+    <div class="doc-hero-meta">
+      {{range $d.MetaBadges}}<span class="badge {{.Class}}">{{.Label}}</span>{{end}}
+    </div>
+  </div>
+</section>
+
+<div class="doc-body">
+  <div class="container doc-shell">
+    <aside class="doc-toc" aria-label="{{$d.TOCAria}}">
+      <h2 class="doc-toc-title">{{$d.TOCTitle}}</h2>
+      <ul class="doc-toc-list">
+        {{range $d.Sections}}
+        <li><a href="#{{.ID}}">{{.TOCLabel}}</a></li>
+        {{end}}
+      </ul>
+      <div class="doc-toc-foot">
+        <a class="btn btn-sm btn-primary" href="{{.Nav.GitHubHref}}" target="_blank" rel="noopener noreferrer">{{$d.SidePrimaryCTA}}</a>
+        <a class="btn btn-sm btn-secondary" href="{{$d.CrossDocHref}}">{{$d.CrossDocLabel}}</a>
+      </div>
+    </aside>
+
+    <div class="doc-content">
+      {{range $d.Sections}}
+      <section id="{{.ID}}" class="doc-section" aria-labelledby="h-{{.ID}}">
+        <h2 id="h-{{.ID}}" class="doc-h2">{{.Title}}</h2>
+        {{range .Paragraphs}}
+        <p class="doc-p">{{.}}</p>
+        {{end}}
+
+        {{if .Bullets}}
+        <ul class="doc-list">
+          {{range .Bullets}}
+          <li><strong>{{.Lead}}</strong>{{.Body}}</li>
+          {{end}}
+        </ul>
+        {{end}}
+
+        {{if .Table}}
+        <div class="table-wrap" tabindex="0" role="region" aria-label="{{.Table.Caption}}">
+          <table class="doc-table">
+            <thead>
+              <tr>
+                {{range .Table.Headers}}<th scope="col">{{.}}</th>{{end}}
+              </tr>
+            </thead>
+            <tbody>
+              {{range .Table.Rows}}
+              <tr>
+                {{range $idx, $cell := .}}
+                {{if eq $idx 0}}<td class="mono">{{$cell}}</td>{{else}}<td>{{$cell}}</td>{{end}}
+                {{end}}
+              </tr>
+              {{end}}
+            </tbody>
+          </table>
+        </div>
+        {{end}}
+
+        {{if .Code}}
+        <div class="code-card">
+          <div class="code-header">
+            <span class="code-label">{{.Code.Label}}</span>
+            <span class="copy-wrap">
+              <button
+                type="button"
+                class="copy-btn"
+                command="--copy"
+                commandfor="code-{{.ID}}"
+                data-copied-label="{{$d.CopiedLabel}}"
+                data-failed-label="{{$d.CopyFailedLabel}}"
+                aria-label="{{.Code.CopyAria}}"
+              >
+                <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="7" y="7" width="10" height="10" rx="2"/>
+                  <path d="M5 13H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v1"/>
+                </svg>
+                <span>{{$d.CopyLabel}}</span>
+              </button>
+              <span class="copy-tip" role="status"></span>
+            </span>
+          </div>
+          <pre class="code-pre"><code id="code-{{.ID}}">{{.Code.Body}}</code></pre>
+          {{if .Code.Foot}}<div class="code-foot">{{.Code.Foot}}</div>{{end}}
+        </div>
+        {{end}}
+
+        {{if .Callout}}
+        <div class="callout{{if .Callout.Warn}} callout-warn{{end}}">
+          <strong>{{.Callout.Title}}</strong>{{.Callout.Body}}
+        </div>
+        {{end}}
+      </section>
+      {{end}}
+
+      <div class="doc-next-bar">
+        <div class="doc-next-copy">
+          <span class="doc-next-title">{{$d.NextTitle}}</span>
+          <span class="doc-next-desc">{{$d.NextDesc}}</span>
+        </div>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="{{$d.CrossDocHref}}">{{$d.CrossDocLabel}}</a>
+          <a class="btn btn-secondary" href="{{.Nav.HomeHref}}#quick-check">{{$d.BackQuickCheckLabel}}</a>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{{end}}

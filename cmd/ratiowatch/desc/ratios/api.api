@@ -1,0 +1,96 @@
+syntax = "v1"
+
+import "../sites/api.api"
+
+type (
+	// 查询今日倍率涨跌对比请求
+	TodayRatiosReq {
+		SiteId   string `form:"site_id,optional" validate:"omitempty,max=64"`                // 可选按站点 ID 过滤
+		Filter   string `form:"filter,default=changed" validate:"oneof=changed up down all"` // 筛选方向（changed 有变化 / up 上涨 / down 下跌 / all 全部）
+		Q        string `form:"q,optional" validate:"omitempty,max=128"`                     // 搜索关键词（站点域名、分组名、原名或协议）
+		Page     int    `form:"page,default=1" validate:"min=1"`                             // 页码（从 1 开始，默认 1）
+		PageSize int    `form:"page_size,default=20" validate:"min=1,max=100"`               // 每页条数（默认 20，最大 100）
+	}
+
+	// 今日倍率对比筛选项计数
+	TodayRatioCounts {
+		Changed int `json:"changed"` // 今日有涨跌变化与缺失态的分组总数
+		Up      int `json:"up"`      // 今日上涨的活跃分组数
+		Down    int `json:"down"`    // 今日下跌的活跃分组数
+		All     int `json:"all"`     // 全部关注分组数
+		Missing int `json:"missing"` // 缺失态关注分组数
+	}
+
+	// 分组倍率波动曲线单日记录点
+	RatioTrendPoint {
+		BizDate     string `json:"biz_date"`     // 北京时间业务日（YYYY-MM-DD）
+		RatioMicros int64  `json:"ratio_micros"` // 当日最终微倍率（1.00× = 1_000_000）
+		DeltaBps    int64  `json:"delta_bps"`    // 相对前一个记录点的涨跌万分比
+		Direction   string `json:"direction"`    // 相对前一个记录点方向（up / down / flat）
+	}
+
+	// 今日倍率对比单行明细
+	TodayRatioItem {
+		SiteId               string             `json:"site_id"`                // 所属关注站点 ID
+		SiteHost             string             `json:"site_host"`              // 所属站点域名
+		Protocol             string             `json:"protocol"`               // 站点协议（sub2api / newapi）
+		RatioPath            string             `json:"ratio_path"`             // 生效倍率接口路径
+		IsCustomPath         bool               `json:"is_custom_path"`         // 是否自定义路径
+		GroupId              string             `json:"group_id"`               // 关注分组记录 ID
+		GroupKey             string             `json:"group_key"`              // 分组唯一键
+		DisplayName          string             `json:"display_name"`           // 当前分组展示名
+		PreviousName         string             `json:"previous_name"`          // 改名前的原名称（无则为空）
+		GroupStatus          string             `json:"group_status"`           // 分组状态（active / missing）
+		BaselineRatioMicros  int64              `json:"baseline_ratio_micros"`  // 对比基线微倍率
+		TodayRatioMicros     int64              `json:"today_ratio_micros"`     // 今日最新微倍率
+		DeltaBps             int64              `json:"delta_bps"`              // 涨跌幅万分比
+		Direction            string             `json:"direction"`              // 涨跌方向（up / down / flat）
+		HasYesterdayBaseline bool               `json:"has_yesterday_baseline"` // 是否具备昨日基线
+		AlertThresholdMicros int64              `json:"alert_threshold_micros"` // 分组上限微倍率（0 表示未设）
+		ThresholdExceeded    bool               `json:"threshold_exceeded"`     // 当前倍率是否严格超过上限
+		UpdatedAt            int64              `json:"updated_at"`             // 最近覆盖更新时间（Unix 秒）
+		Candidates           []PreviewGroupItem `json:"candidates"`             // 该站同期未关注的候选分组列表（供一键改绑）
+		RecentPoints         []RatioTrendPoint  `json:"recent_points"`          // 近 30 天每日倍率点（升序，用于行内迷你波动曲线）
+	}
+
+	// 查询今日倍率涨跌对比响应
+	TodayRatiosResp {
+		BizDate       string           `json:"biz_date"`       // 今日北京时间业务日（YYYY-MM-DD）
+		YesterdayDate string           `json:"yesterday_date"` // 昨日北京时间业务日（YYYY-MM-DD）
+		LastProbeAt   int64            `json:"last_probe_at"`  // 最近探测时间（Unix 秒，0 表示暂无）
+		Counts        TodayRatioCounts `json:"counts"`         // 各筛选项计数
+		Items         []TodayRatioItem `json:"items"`          // 今日倍率对比明细列表
+		Total         int64            `json:"total"`          // 当前筛选条件命中的分组总数
+		Page          int              `json:"page"`           // 当前页码
+		PageSize      int              `json:"page_size"`      // 每页条数
+	}
+
+	// 查询指定分组近 N 天倍率波动曲线请求
+	RatioHistoryReq {
+		SiteId   string `form:"site_id" validate:"required,max=64"`      // 站点 ID
+		GroupKey string `form:"group_key" validate:"required,max=255"`   // 分组键
+		Days     int64  `form:"days,default=30" validate:"min=7,max=90"` // 查询天数（默认 30，范围 7..90）
+	}
+
+	// 查询指定分组近 N 天倍率波动曲线响应
+	RatioHistoryResp {
+		SiteId               string            `json:"site_id"`                // 所属关注站点 ID
+		SiteHost             string            `json:"site_host"`              // 所属站点域名
+		Protocol             string            `json:"protocol"`               // 站点协议（sub2api / newapi）
+		GroupKey             string            `json:"group_key"`              // 分组唯一键
+		DisplayName          string            `json:"display_name"`           // 当前分组展示名
+		PreviousName         string            `json:"previous_name"`          // 改名前的原名称（无则为空）
+		GroupStatus          string            `json:"group_status"`           // 分组状态（active / missing）
+		Days                 int64             `json:"days"`                   // 查询窗口天数
+		StartDate            string            `json:"start_date"`             // 窗口起始业务日（北京时间 YYYY-MM-DD）
+		EndDate              string            `json:"end_date"`               // 窗口结束业务日（北京时间 YYYY-MM-DD）
+		LatestRatioMicros    int64             `json:"latest_ratio_micros"`    // 窗口内最新微倍率（无点位时为 0）
+		MinRatioMicros       int64             `json:"min_ratio_micros"`       // 窗口内最低微倍率（无点位时为 0）
+		MaxRatioMicros       int64             `json:"max_ratio_micros"`       // 窗口内最高微倍率（无点位时为 0）
+		PeriodDeltaBps       int64             `json:"period_delta_bps"`       // 窗口首点至最新点的涨跌万分比
+		PeriodDirection      string            `json:"period_direction"`       // 窗口区间涨跌方向（up / down / flat）
+		AlertThresholdMicros int64             `json:"alert_threshold_micros"` // 分组上限微倍率（0 表示未设）
+		ThresholdExceeded    bool              `json:"threshold_exceeded"`     // 当前倍率是否严格超过上限
+		Points               []RatioTrendPoint `json:"points"`                 // 窗口内每日实际记录点（按日期升序）
+	}
+)

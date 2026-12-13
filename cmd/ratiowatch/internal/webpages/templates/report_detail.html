@@ -1,0 +1,87 @@
+{{define "content"}}
+{{$d := .ReportDetail}}
+<section class="doc-hero" aria-labelledby="report-detail-heading">
+  <div class="container">
+    <nav class="breadcrumb" aria-label="{{$d.BreadcrumbAria}}">
+      <a href="{{.Nav.HomeHref}}">{{$d.BreadcrumbHome}}</a>
+      <span aria-hidden="true">/</span>
+      <a href="{{$d.ReportsHref}}">{{$d.BreadcrumbReports}}</a>
+      <span aria-hidden="true">/</span>
+      <span aria-current="page" class="mono">{{$d.MonthKey}}</span>
+    </nav>
+
+    <div class="doc-hero-top">
+      <div>
+        <h1 id="report-detail-heading" class="doc-hero-h1">{{$d.H1}}</h1>
+        <p class="doc-capsule">{{$d.AnswerCapsule}}</p>
+        <div class="doc-hero-meta">
+          <span class="badge badge-pri mono">{{$d.MonthKey}}</span>
+          <span class="badge badge-down">{{$d.PublishedBadge}}</span>
+        </div>
+      </div>
+      <div class="doc-hero-actions">
+        <a class="btn btn-secondary" href="{{$d.SitesHref}}">{{$d.BrowseSitesLabel}}</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="container profile-stack">
+    <div class="geo-kpis">
+      <div class="kpi-box">
+        <span class="kpi-label">{{$d.KPISitesLabel}}</span>
+        <span class="kpi-val">{{$d.KPISitesVal}}</span>
+        <span class="kpi-sub">{{$d.KPISitesSub}}</span>
+      </div>
+      <div class="kpi-box">
+        <span class="kpi-label">{{$d.KPISnapsLabel}}</span>
+        <span class="kpi-val">{{$d.KPISnapsVal}}</span>
+        <span class="kpi-sub">{{$d.KPISnapsSub}}</span>
+      </div>
+      <div class="kpi-box">
+        <span class="kpi-label">{{$d.KPIZeroLabel}}</span>
+        <span class="kpi-val is-ok">{{$d.KPIZeroVal}}</span>
+        <span class="kpi-sub">{{$d.KPIZeroSub}}</span>
+      </div>
+      <div class="kpi-box">
+        <span class="kpi-label">{{$d.KPIEventsLabel}}</span>
+        <span class="kpi-val is-up">{{$d.KPIEventsVal}}</span>
+        <span class="kpi-sub">{{$d.KPIEventsSub}}</span>
+      </div>
+    </div>
+
+    <div class="report-grid">
+      <div class="geo-card">
+        <h2 class="geo-section-h2 geo-head-compact">{{$d.FindingsHeading}}</h2>
+        <ul class="finding-list">
+          {{range $item := $d.Findings}}
+          <li>{{$item}}</li>
+          {{end}}
+        </ul>
+      </div>
+
+      <div class="geo-card">
+        <h2 class="geo-section-h2 geo-head-compact">{{$d.DistHeading}}</h2>
+        <div class="chart-frame">
+          <svg class="chart-svg" viewBox="0 0 500 256" role="img" aria-label="{{$d.DistAria}}">
+            <line class="chart-grid-line" x1="146" y1="18" x2="472" y2="18" stroke-width="1" stroke-dasharray="4 4"/>
+            <line class="chart-grid-line" x1="146" y1="242" x2="472" y2="242" stroke-width="1"/>
+            {{range $bar := $d.DistBars}}
+            <text class="dist-bar-label" x="136" y="{{$bar.YText}}" text-anchor="end" font-size="14">{{$bar.Label}}</text>
+            <rect x="146" y="{{$bar.YRect}}" width="{{$bar.Width}}" height="26" rx="6" fill="{{$bar.FillVar}}"/>
+            <text class="dist-bar-val" x="{{$bar.ValX}}" y="{{$bar.YText}}" font-size="14">{{$bar.CountTx}}</text>
+            {{end}}
+          </svg>
+        </div>
+      </div>
+    </div>
+
+    <div class="callout">
+      <div>
+        <strong>{{$d.MethodologyTitle}}</strong>{{$d.MethodologyBody}}
+      </div>
+    </div>
+  </div>
+</section>
+{{end}}

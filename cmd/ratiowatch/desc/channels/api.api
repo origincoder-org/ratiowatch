@@ -1,0 +1,71 @@
+syntax = "v1"
+
+type (
+	// 报警渠道脱敏详情项
+	ChannelItem {
+		Id            string `json:"id"`              // 报警渠道 ID
+		Kind          string `json:"kind"`            // 渠道类型（wecom / dingtalk / telegram）
+		Name          string `json:"name"`            // 渠道备注名称
+		MaskedTarget  string `json:"masked_target"`   // 脱敏后的推送目标摘要
+		HasSecret     bool   `json:"has_secret"`      // 是否已配置加签密钥（钉钉）
+		Enabled       bool   `json:"enabled"`         // 是否启用
+		LastTestAt    int64  `json:"last_test_at"`    // 最近一次测试发送时间（Unix 秒，0 表示暂无）
+		LastTestError string `json:"last_test_error"` // 最近一次测试失败脱敏摘要
+		CreatedAt     int64  `json:"created_at"`      // 创建时间（Unix 秒）
+		UpdatedAt     int64  `json:"updated_at"`      // 更新时间（Unix 秒）
+	}
+
+	// 查询报警渠道列表响应
+	ListChannelsResp {
+		Items []ChannelItem `json:"items"` // 报警渠道列表
+	}
+
+	// 新建或复活报警渠道请求
+	CreateChannelReq {
+		Kind       string `json:"kind" validate:"required,max=32"`          // 渠道类型（wecom / dingtalk / telegram）
+		Name       string `json:"name" validate:"required,max=100"`         // 渠道备注名称
+		WebhookUrl string `json:"webhook_url,optional" validate:"max=2048"` // 企业微信 / 钉钉 Webhook 地址
+		Secret     string `json:"secret,optional" validate:"max=512"`       // 钉钉选填加签密钥
+		BotToken   string `json:"bot_token,optional" validate:"max=512"`    // Telegram Bot Token
+		ChatId     string `json:"chat_id,optional" validate:"max=128"`      // Telegram Chat ID
+		Enabled    *bool  `json:"enabled,optional"`                         // 创建后是否立即启用（省略时默认 true）
+	}
+
+	// 更新报警渠道请求
+	UpdateChannelReq {
+		Id          string  `path:"id" validate:"required,max=64"`                      // 报警渠道 ID
+		Name        *string `json:"name,optional" validate:"omitempty,max=100"`         // 可选更新备注名称
+		WebhookUrl  *string `json:"webhook_url,optional" validate:"omitempty,max=2048"` // 可选更新 Webhook 地址
+		Secret      *string `json:"secret,optional" validate:"omitempty,max=512"`       // 可选更新钉钉加签密钥
+		ClearSecret bool    `json:"clear_secret,optional"`                              // 是否清除已配置的加签密钥
+		BotToken    *string `json:"bot_token,optional" validate:"omitempty,max=512"`    // 可选更新 Telegram Bot Token
+		ChatId      *string `json:"chat_id,optional" validate:"omitempty,max=128"`      // 可选更新 Telegram Chat ID
+		Enabled     *bool   `json:"enabled,optional"`                                   // 可选更新启停状态
+	}
+
+	// 单报警渠道详情响应
+	ChannelResp {
+		Channel ChannelItem `json:"channel"` // 脱敏后的报警渠道详情
+	}
+
+	// 软删报警渠道请求
+	DeleteChannelReq {
+		Id string `path:"id" validate:"required,max=64"` // 报警渠道 ID
+	}
+
+	// 软删报警渠道响应
+	DeleteChannelResp {
+		Ok bool `json:"ok"` // 是否删除成功
+	}
+
+	// 测试报警渠道请求
+	TestChannelReq {
+		Id string `path:"id" validate:"required,max=64"` // 报警渠道 ID
+	}
+
+	// 测试报警渠道响应
+	TestChannelResp {
+		Ok     bool  `json:"ok"`      // 测试消息是否发送成功
+		SentAt int64 `json:"sent_at"` // 发送完成时间（Unix 秒）
+	}
+)

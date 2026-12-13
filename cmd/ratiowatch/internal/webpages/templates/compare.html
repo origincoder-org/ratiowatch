@@ -1,0 +1,97 @@
+{{define "content"}}
+{{$c := .Compare}}
+<section class="doc-hero" aria-labelledby="compare-heading">
+  <div class="container">
+    <nav class="breadcrumb" aria-label="{{$c.BreadcrumbAria}}">
+      <a href="{{.Nav.HomeHref}}">{{$c.BreadcrumbHome}}</a>
+      <span aria-hidden="true">/</span>
+      <span>{{$c.BreadcrumbGroup}}</span>
+      <span aria-hidden="true">/</span>
+      <span aria-current="page">{{$c.BreadcrumbCurrent}}</span>
+    </nav>
+
+    <h1 id="compare-heading" class="doc-hero-h1">{{$c.H1}}</h1>
+    <p class="doc-capsule">{{$c.AnswerCapsule}}</p>
+    <div class="doc-hero-meta">
+      {{range $c.MetaBadges}}<span class="badge {{.Class}}">{{.Label}}</span>{{end}}
+    </div>
+  </div>
+</section>
+
+<section id="comparison-table" class="section" aria-labelledby="comparison-table-heading">
+  <div class="container">
+    <h2 id="comparison-table-heading" class="geo-section-h2 geo-head-compact">{{$c.TableHeading}}</h2>
+    <div class="rt-wrapper" tabindex="0" role="region" aria-label="{{$c.TableAria}}">
+      <table class="rt-table">
+        <thead>
+          <tr>
+            <th scope="col">{{$c.ColDimension}}</th>
+            <th scope="col">{{$c.ColVeridrop}}</th>
+            <th scope="col">{{$c.ColRatioWatch}}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range $row := $c.Rows}}
+          <tr>
+            <th scope="row">{{$row.Dimension}}</th>
+            <td data-label="{{$c.ColVeridrop}}">
+              {{if $row.VeridropBadge}}<span class="{{$row.VeridropClass}}">{{$row.VeridropBadge}}</span> {{end}}{{$row.VeridropText}}
+            </td>
+            <td data-label="{{$c.ColRatioWatch}}">
+              {{if $row.RWBadge}}<span class="{{$row.RWClass}}">{{$row.RWBadge}}</span> {{end}}{{$row.RatioWatchText}}
+            </td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section id="two-step-workflow" class="section section-alt" aria-labelledby="workflow-heading">
+  <div class="container">
+    <div class="section-head">
+      <h2 id="workflow-heading" class="section-h2">{{$c.WorkflowHeading}}</h2>
+      <p class="section-lead">{{$c.WorkflowLead}}</p>
+    </div>
+
+    <div class="workflow-grid">
+      {{range $st := $c.Steps}}
+      <article class="workflow-card{{if $st.Highlight}} is-highlight{{end}}">
+        <span class="workflow-step">{{$st.Badge}}</span>
+        <h3>{{$st.Title}}</h3>
+        <p>{{$st.Description}}</p>
+      </article>
+      {{end}}
+    </div>
+
+    <div class="geo-cta-banner geo-callout-mt">
+      <div>
+        <h3 class="geo-cta-title">{{$c.CTATitle}}</h3>
+        <p class="geo-cta-sub">{{$c.CTASub}}</p>
+      </div>
+      <div class="doc-hero-actions">
+        <a class="btn btn-primary" href="{{$c.PrimaryCTAHref}}">{{$c.PrimaryCTALabel}}</a>
+        <a class="btn btn-secondary" href="{{$c.SecondaryCTAHref}}">{{$c.SecondaryCTALabel}}</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="compare-faq" class="section" aria-labelledby="compare-faq-heading">
+  <div class="container">
+    <div class="section-head">
+      <h2 id="compare-faq-heading" class="section-h2">{{$c.FAQHeading}}</h2>
+      <p class="section-lead">{{$c.FAQLead}}</p>
+    </div>
+    <div class="faq-list">
+      {{range $i, $q := $c.FAQs}}
+      <details class="faq-item"{{if eq $i 0}} open{{end}}>
+        <summary>{{$q.Question}}</summary>
+        <div class="faq-answer">{{$q.Answer}}</div>
+      </details>
+      {{end}}
+    </div>
+  </div>
+</section>
+{{end}}

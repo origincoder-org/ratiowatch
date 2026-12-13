@@ -1,0 +1,61 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ratiowatch-config
+  namespace: ratiowatch
+  labels:
+    app.kubernetes.io/name: ratiowatch
+    app.kubernetes.io/component: config
+data:
+  config.yaml: |
+    # RatioWatch Kubernetes start-up configuration.
+    # Loaded with go-zero conf.UseEnv(): ${VAR} placeholders are expanded from container environment variables.
+    # Only start-up items live here; all 7 runtime groups (site, auth, turnstile, probe, notify, proxy, public)
+    # live in PostgreSQL settings table and hot-reload from /app/admin (RATIOWATCH_* seeds missing keys on first boot).
+
+    Name: ratiowatch
+    Host: 0.0.0.0
+    Port: 8800
+    Mode: pro
+    MaxBytes: 1048576
+
+    # Keep go-zero built-in middlewares off so RatioWatch's own error envelope and access log middleware stay authoritative.
+    Middlewares:
+      MaxConns: false
+      Breaker: false
+      Timeout: false
+      Log: false
+
+    Log:
+      ServiceName: ratiowatch
+      Mode: console
+      Level: info
+      Stat: false
+
+    Database:
+      Driver: postgres
+      DSN: "host=${POSTGRES_HOST} port=${POSTGRES_PORT} user=${POSTGRES_USER} password=${POSTGRES_PASSWORD} dbname=${POSTGRES_DB} sslmode=${POSTGRES_SSLMODE} TimeZone=Asia/Shanghai"
+      AutoMigrate: true
+
+    # Multi-project shared Redis or managed Redis notes:
+    # - Assign an isolated DB index (e.g. 1, 2) if sharing one Redis instance across multiple workloads.
+    # - For managed Redis with authentication/TLS, add Password: "${REDIS_PASSWORD}" and TLS: true,
+    #   or replace Addrs/DB with URL: "${REDIS_URL}" (redis:// or rediss://; never set both URL and Addrs).
+    Redis:
+      Addrs:
+        - "${REDIS_ADDR}"
+      DB: 0
+
+    # AES-256-GCM keyring for secret settings and alert channel credentials (each key must be base64 of 32 random bytes).
+    # Keep retired keys under Keys when rotating so historical ciphertexts remain readable.
+    Secrets:
+      Current: k1
+      Keys:
+        k1: "${RATIOWATCH_SECRET_K1}"
+
+    # Optional startup default administrator bootstrap (leave empty to keep "first registered user becomes admin").
+    # Inject RATIOWATCH_ADMIN_EMAIL / RATIOWATCH_ADMIN_NAME via env and RATIOWATCH_ADMIN_PASSWORD via Kubernetes Secret.
+    Admin:
+      Email: ""
+      Password: ""
+      Name: ""

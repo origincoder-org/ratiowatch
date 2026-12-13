@@ -1,0 +1,13 @@
+### {{if .IsUp}}📈 <font color="warning">分组倍率上涨提醒</font>{{else if .IsDown}}📉 <font color="info">分组倍率下调提醒</font>{{else}}📊 <font color="info">分组倍率发生变动</font>{{end}}
+> **{{raw .GroupName}}** · `{{ratio .BaselineMicros}}×` → **<font color="{{if .IsUp}}warning{{else}}info{{end}}">{{ratio .TodayMicros}}×</font>**（{{if .DirectionLabel}}{{raw .DirectionLabel}} {{end}}{{if .DeltaText}}{{raw .DeltaText}}{{else}}{{delta .DeltaBps}}{{end}}）
+
+**监控目标**
+- 站点：`{{raw .SiteHost}}`（{{raw (proto .Protocol)}}）
+- 分组：`{{raw .GroupName}}`{{if .PreviousName}}（原名：{{raw .PreviousName}}）{{end}}
+
+**倍率变化**
+- {{if .HasYesterdayBaseline}}昨日基线{{else}}首日参考{{end}}：`{{ratio .BaselineMicros}}×`
+- 今日最新：**<font color="{{if .IsUp}}warning{{else}}info{{end}}">{{ratio .TodayMicros}}×</font>**（{{if .DirectionLabel}}{{raw .DirectionLabel}} {{end}}{{if .DeltaText}}{{raw .DeltaText}}{{else}}{{delta .DeltaBps}}{{end}}）
+
+> 💡 {{if .IsDown}}分组已降价，可按需切回主路由以降低调用成本{{else}}请核对中转站分组计费倍率，必要时切换备用分组控制调用成本{{end}}
+> <font color="comment">倍率监控服务 RatioWatch · {{when .NotificationTime}} CST</font>

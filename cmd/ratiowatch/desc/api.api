@@ -1,0 +1,236 @@
+syntax = "v1"
+
+info (
+	title:   "ratiowatch 接口"
+	desc:    "倍率监控服务 RatioWatch HTTP API 定义"
+	version: "v1"
+)
+
+import (
+	"auth/api.api"
+	"sites/api.api"
+	"follows/api.api"
+	"ratios/api.api"
+	"channels/api.api"
+	"public/api.api"
+	"admin/api.api"
+)
+
+// ============ 健康检查 ============
+@server (
+	group:  health
+	prefix: /api
+)
+service ratiowatch {
+	@doc "健康检查，不需要登录"
+	@handler Health
+	get /health
+}
+
+//////////////////////////////// 账号认证(公开) ////////////////////////////////
+@server (
+	prefix:     /api
+	group:      auth
+	middleware: GzipMiddleware
+)
+service ratiowatch {
+	@doc "邮箱密码自助注册并签发会话令牌"
+	@handler Register
+	post /auth/register (RegisterReq) returns (AuthResp)
+
+	@doc "邮箱密码登录并签发会话令牌"
+	@handler Login
+	post /auth/login (LoginReq) returns (AuthResp)
+
+	@doc "查询公开认证配置（注册开关与人机验证公开参数）"
+	@handler GetAuthConfig
+	get /auth/config returns (AuthConfigResp)
+}
+
+//////////////////////////////// 账号认证(登录态) ////////////////////////////////
+@server (
+	prefix:     /api
+	group:      auth
+	middleware: GzipMiddleware,AuthMiddleware
+)
+service ratiowatch {
+	@doc "退出登录并立即吊销当前会话"
+	@handler Logout
+	post /auth/logout returns (LogoutResp)
+
+	@doc "查询当前登录用户档案与全局出站代理状态"
+	@handler GetMe
+	get /me returns (MeResp)
+}
+
+//////////////////////////////// 站点预览(公开) ////////////////////////////////
+@server (
+	prefix:     /api
+	group:      sites
+	middleware: GzipMiddleware
+)
+service ratiowatch {
+	@doc "实时预览中转站公开倍率接口分组列表"
+	@handler PreviewSite
+	post /sites/preview (PreviewSiteReq) returns (PreviewSiteResp)
+}
+
+//////////////////////////////// 关注站点(登录态) ////////////////////////////////
+@server (
+	prefix:     /api
+	group:      follows
+	middleware: GzipMiddleware,AuthMiddleware
+)
+service ratiowatch {
+	@doc "查询已关注站点清单、分组摘要与启用渠道概况"
+	@handler ListFollows
+	get /follows returns (ListFollowsResp)
+
+	@doc "新建或复活关注站点并立即完成首次采集"
+	@handler CreateFollow
+	post /follows (CreateFollowReq) returns (FollowSiteResp)
+
+	@doc "更新关注站点的协议、路径、代理模式或绑定报警渠道"
+	@handler UpdateFollow
+	patch /follows/:id (UpdateFollowReq) returns (FollowSiteResp)
+
+	@doc "取消关注站点并软删旗下关注分组"
+	@handler DeleteFollow
+	delete /follows/:id (DeleteFollowReq) returns (DeleteFollowResp)
+
+	@doc "编辑关注分组清单、上限阈值及执行 newapi 消失分组一键改绑"
+	@handler UpdateFollowGroups
+	patch /follows/:id/groups (UpdateFollowGroupsReq) returns (FollowSiteResp)
+
+	@doc "手动立即触发单站探测并覆盖更新当日快照"
+	@handler ProbeFollow
+	post /follows/:id/probe (ProbeFollowReq) returns (ProbeFollowResp)
+}
+
+//////////////////////////////// 今日倍率对比(登录态) ////////////////////////////////
+@server (
+	prefix:     /api
+	group:      ratios
+	middleware: GzipMiddleware,AuthMiddleware
+)
+service ratiowatch {
+	@doc "查询今日最新与昨日基线的分组倍率涨跌对比"
+	@handler TodayRatios
+	get /ratios/today (TodayRatiosReq) returns (TodayRatiosResp)
+
+	@doc "查询指定分组近 N 天（默认 30 天）倍率波动曲线"
+	@handler RatioHistory
+	get /ratios/history (RatioHistoryReq) returns (RatioHistoryResp)
+}
+
+//////////////////////////////// 报警渠道(登录态) ////////////////////////////////
+@server (
+	prefix:     /api
+	group:      channels
+	middleware: GzipMiddleware,AuthMiddleware
+)
+service ratiowatch {
+	@doc "查询当前用户的未软删报警渠道（脱敏视图）"
+	@handler ListChannels
+	get /channels returns (ListChannelsResp)
+
+	@doc "新建或复活报警渠道并加密落库凭据"
+	@handler CreateChannel
+	post /channels (CreateChannelReq) returns (ChannelResp)
+
+	@doc "更新报警渠道名称、启停状态或凭据"
+	@handler UpdateChannel
+	patch /channels/:id (UpdateChannelReq) returns (ChannelResp)
+
+	@doc "软删报警渠道并清理当前用户活跃站点引用"
+	@handler DeleteChannel
+	delete /channels/:id (DeleteChannelReq) returns (DeleteChannelResp)
+
+	@doc "向报警渠道实时发送一条测试告警消息"
+	@handler TestChannel
+	post /channels/:id/test (TestChannelReq) returns (TestChannelResp)
+}
+
+//////////////////////////////// 公开观察池与档案(公开) ////////////////////////////////
+@server (
+	prefix:     /api
+	group:      public
+	middleware: GzipMiddleware
+)
+service ratiowatch {
+	@doc "分页筛选公开观察榜站点清单"
+	@handler ListPublicSites
+	get /public/sites (ListPublicSitesReq) returns (ListPublicSitesResp)
+
+	@doc "查询单站倍率透明度档案与近 30 天客观变化"
+	@handler GetPublicSite
+	get /public/sites/:host (GetPublicSiteReq) returns (PublicSiteDetailResp)
+
+	@doc "受冷却保护的单站实时公开复测"
+	@handler RecheckPublicSite
+	post /public/sites/:host/recheck (RecheckPublicSiteReq) returns (RecheckPublicSiteResp)
+
+	@doc "按 8 位短码查询单次免 Key 查价永久快照"
+	@handler GetPublicSnapshot
+	get /public/snapshots/:id (GetPublicSnapshotReq) returns (PublicSnapshotResp)
+
+	@doc "提交站点数据异议、申请下架或官方自证申诉"
+	@handler SubmitPublicAppeal
+	post /public/appeals (SubmitPublicAppealReq) returns (SubmitPublicAppealResp)
+}
+
+//////////////////////////////// 公开观察池管理(管理员) ////////////////////////////////
+@server (
+	prefix:     /api/admin
+	group:      admin/public
+	middleware: GzipMiddleware,AuthMiddleware,AdminMiddleware
+)
+service ratiowatch {
+	@doc "管理员分页筛选公开观察站"
+	@handler AdminListPublicSites
+	get /public/sites (AdminListPublicSitesReq) returns (AdminListPublicSitesResp)
+
+	@doc "管理员批量贴域名录入公开种子站并逐条实时探测"
+	@handler AdminBatchSubmitPublicSites
+	post /public/sites (AdminBatchSubmitPublicSitesReq) returns (AdminBatchSubmitPublicSitesResp)
+
+	@doc "管理员编辑公开站徽章/官方链接或执行软屏蔽与恢复"
+	@handler AdminUpdatePublicSite
+	patch /public/sites/:id (AdminUpdatePublicSiteReq) returns (AdminPublicSiteResp)
+
+	@doc "管理员分页筛选站长异议与下架申诉队列"
+	@handler AdminListPublicAppeals
+	get /public/appeals (AdminListPublicAppealsReq) returns (AdminListPublicAppealsResp)
+
+	@doc "管理员处理申诉单（采纳并屏蔽时同事务置站点 status=30）"
+	@handler AdminHandlePublicAppeal
+	patch /public/appeals/:id (AdminHandlePublicAppealReq) returns (AdminPublicAppealResp)
+
+	@doc "管理员查询全部月度调价观察报告"
+	@handler AdminListPublicReports
+	get /public/reports returns (AdminListPublicReportsResp)
+
+	@doc "管理员一键生成或刷新指定月份月报草稿"
+	@handler AdminGeneratePublicReport
+	post /public/reports/generate (AdminGeneratePublicReportReq) returns (AdminPublicReportResp)
+
+	@doc "管理员发布或撤回指定月份月报"
+	@handler AdminUpdatePublicReport
+	patch /public/reports/:month (AdminUpdatePublicReportReq) returns (AdminPublicReportResp)
+}
+
+//////////////////////////////// 系统设置热配置(管理员) ////////////////////////////////
+@server (
+	prefix:     /api/admin
+	group:      admin/settings
+	middleware: GzipMiddleware,AuthMiddleware,AdminMiddleware
+)
+service ratiowatch {
+	@doc "管理员按分组读取脱敏系统设置清单"
+	@handler AdminGetSettings
+	get /settings returns (AdminGetSettingsResp)
+
+	@doc "管理员按分组校验、热保存系统设置并记录审计日志"
+	@handler AdminUpdateSettingsGroup
+	patch /settings/:group (AdminUpdateSettingsGroupReq) returns (AdminSettingsGroupResp)
+}

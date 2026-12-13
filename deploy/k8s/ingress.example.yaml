@@ -1,0 +1,38 @@
+# Example Ingress manifest for RatioWatch.
+# Copy to ingress.yaml, replace `ratiowatch.example.com` and TLS secret name, then apply:
+#   kubectl apply -f deploy/k8s/ingress.yaml
+#
+# Important production reminder when exposing via Ingress:
+# Set `RATIOWATCH_PUBLIC_URL=https://ratiowatch.example.com` (without trailing slash) in deployment.yaml
+# so canonical URLs, sitemap.xml, robots.txt, llms.txt, OG tags, and Turnstile hostname checks always
+# use your public domain (RatioWatch ignores spoofable forwarding headers by design).
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ratiowatch
+  namespace: ratiowatch
+  labels:
+    app.kubernetes.io/name: ratiowatch
+    app.kubernetes.io/component: ingress
+  annotations:
+    # Align with backend MaxBytes (1 MiB) plus slight overhead.
+    nginx.ingress.kubernetes.io/proxy-body-size: "2m"
+    # Uncomment if using cert-manager to issue TLS certificates automatically:
+    # cert-manager.io/cluster-issuer: "letsencrypt-prod"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - ratiowatch.example.com
+      secretName: ratiowatch-tls
+  rules:
+    - host: ratiowatch.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: ratiowatch
+                port:
+                  name: http

@@ -1,0 +1,10 @@
+### ✅ <font color="info">报警渠道连通性测试成功</font>
+> **{{raw .ChannelName}}**（{{raw .ChannelKindLabel}}）通道校验通过，可正常接收推送
+
+**渠道信息**
+- 渠道名称：**{{raw .ChannelName}}**
+- 渠道类型：`{{raw .ChannelKindLabel}}`
+- 连通状态：**<font color="info">配置校验通过，告警投递正常</font>**
+
+> 💡 后续倍率涨跌、超过上限阈值、分组改名与下架提醒将自动推送至此渠道
+> <font color="comment">倍率监控服务 RatioWatch · {{when .NotificationTime}} CST</font>

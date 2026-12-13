@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ratiowatch
+  labels:
+    app.kubernetes.io/name: ratiowatch
+    app.kubernetes.io/part-of: ratiowatch

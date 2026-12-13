@@ -1,0 +1,544 @@
+package notifier
+
+import (
+	"bytes"
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/bytedance/sonic"
+	"github.com/origincoder-org/ratiowatch/shared/cryptox"
+	"github.com/origincoder-org/ratiowatch/shared/domain"
+	"github.com/origincoder-org/ratiowatch/shared/models"
+	"github.com/origincoder-org/ratiowatch/shared/service/probe"
+	"github.com/zeromicro/go-zero/core/logx"
+)
+
+const (
+	defaultSendTimeout     = 10 * time.Second
+	defaultTelegramBase    = "https://api.telegram.org"
+	telegramParseModeHTML  = "HTML"
+	maxProviderBodyBytes   = 64 * 1024
+	maxSafeErrSummaryLen   = 240
+	userAgent              = "RatioWatchBot/1.0"
+	ratioChangedTitle      = "[倍率监控服务 RatioWatch] 分组倍率发生变动"
+	ratioChangedUpTitle    = "[倍率监控服务 RatioWatch] 分组倍率上涨提醒"
+	ratioChangedDownTitle  = "[倍率监控服务 RatioWatch] 分组倍率下调提醒"
+	thresholdExceededTitle = "[倍率监控服务 RatioWatch] 分组倍率超过设定上限"
+	groupRenamedTitle      = "[倍率监控服务 RatioWatch] 已关注分组名称已同步变更"
+	groupMissingSub2Title  = "[倍率监控服务 RatioWatch] 已关注分组已被站长下架"
+	groupMissingNewTitle   = "[倍率监控服务 RatioWatch] 已关注分组下架或改名"
+	testAlertTitle         = "[倍率监控服务 RatioWatch] 报警渠道连通性测试成功"
+)
+
+// ProxySettingsProvider supplies the latest decrypted global outbound proxy settings snapshot
+// (提供最新全局出站代理运行参数的回调，与 probe 共用签名)
+type ProxySettingsProvider = probe.ProxySettingsProvider
+
+// CandidateSummary describes one newly seen group included in a group_missing alert
+// (分组消失告警附带的单个同期候选分组)
+type CandidateSummary struct {
+	Name        string
+	RatioMicros int64
+}
+
+// Option customizes a notifier Service (notifier 服务构造选项)
+type Option func(*Service)
+
+// WithProxyProvider injects a global outbound proxy settings reader
+// (注入全局出站代理配置读取函数)
+func WithProxyProvider(provider ProxySettingsProvider) Option {
+	return func(s *Service) {
+		s.proxyProvider = provider
+	}
+}
+
+// WithHTTPClientForTest overrides the direct HTTP client and permits local test URLs in unit/integration tests
+// (仅供测试注入直连 httptest 客户端并允许本地测试地址，绝不暴露给运行配置)
+func WithHTTPClientForTest(client *http.Client) Option {
+	return func(s *Service) {
+		if client != nil {
+			s.httpClient = client
+		}
+		s.allowInsecureTest = true
+	}
+}
+
+// WithTelegramBaseURLForTest overrides the Telegram Bot API base URL for httptest-based verification
+// (仅供测试替换 Telegram Bot API 基础地址)
+func WithTelegramBaseURLForTest(baseURL string) Option {
+	return func(s *Service) {
+		if baseURL != "" {
+			s.telegramBaseURL = strings.TrimRight(baseURL, "/")
+			s.allowInsecureTest = true
+		}
+	}
+}
+
+// ShouldUseProxy determines whether outbound notifications for kind route through the global proxy.
+// Telegram follows ForTelegram || ForAllNotify; WeCom and DingTalk stay direct unless ForAllNotify is on.
+// (按渠道类型与全局代理开关判定告警外发是否走代理：Telegram 跟随 ForTelegram||ForAllNotify，企微与钉钉默认直连仅在 ForAllNotify 开启时走代理。)
+func ShouldUseProxy(kind domain.ChannelKind, cfg probe.ProxySettings) bool {
+	if !cfg.Configured() {
+		return false
+	}
+	switch kind {
+	case domain.ChannelKindTelegram:
+		return cfg.ForTelegram || cfg.ForAllNotify
+	case domain.ChannelKindWecom, domain.ChannelKindDingTalk:
+		return cfg.ForAllNotify
+	default:
+		return false
+	}
+}
+
+// Service manages alert channel credentials and outbound delivery to WeCom, DingTalk, and Telegram
+// (管理报警渠道凭据加解密并向企微、钉钉和 Telegram 投递告警的服务)
+type Service struct {
+	keyring           *cryptox.Keyring
+	httpClient        *http.Client
+	proxyProvider     ProxySettingsProvider
+	proxyPool         *probe.ProxyTransportPool
+	telegramBaseURL   string
+	allowInsecureTest bool
+	timeout           time.Duration
+	now               func() time.Time
+}
+
+// New constructs a notifier Service backed by keyring (用密钥环构造报警通知服务)
+func New(keyring *cryptox.Keyring, opts ...Option) *Service {
+	s := &Service{
+		keyring:         keyring,
+		proxyPool:       probe.NewProxyTransportPool(&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}),
+		telegramBaseURL: defaultTelegramBase,
+		timeout:         defaultSendTimeout,
+		now:             time.Now,
+	}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(s)
+		}
+	}
+	if s.httpClient == nil {
+		s.httpClient = &http.Client{
+			Timeout:       s.timeout,
+			CheckRedirect: forbidWebhookRedirect,
+			Transport: &http.Transport{
+				Proxy:               nil, // Prevent proxy bypass of SSRF checks on direct channel paths (直连路径禁止环境代理绕过 SSRF 校验)
+				DialContext:         probe.SafeDialContext(&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}),
+				ForceAttemptHTTP2:   true,
+				MaxIdleConns:        16,
+				IdleConnTimeout:     60 * time.Second,
+				TLSHandshakeTimeout: 10 * time.Second,
+			},
+		}
+	}
+	return s
+}
+
+// Close closes idle connections on the cached proxy transport pool (关闭代理传输连接池的空闲连接)
+func (s *Service) Close() {
+	if s.proxyPool != nil {
+		s.proxyPool.Close()
+	}
+}
+
+func (s *Service) proxySettings() probe.ProxySettings {
+	if s.proxyProvider == nil {
+		return probe.ProxySettings{}
+	}
+	return s.proxyProvider()
+}
+
+// SendAlert decrypts the channel's credentials, renders the structured alert template, and delivers it
+// (解密渠道凭据、按告警事件类型渲染结构化模板并外发通知)
+func (s *Service) SendAlert(ctx context.Context, ch models.AlertChannels, site models.MonitoredSites, event models.AlertEvents, candidates []CandidateSummary) error {
+	cfg, err := s.OpenConfig(ch.Id, ch.Kind, ch.ConfigCipher)
+	if err != nil {
+		return fmt.Errorf("decrypt channel credentials failed")
+	}
+
+	var title, body string
+	switch event.Kind {
+	case domain.AlertKindRatioChanged:
+		dir := domain.DeltaDirection(event.BaselineRatioMicros, event.TodayRatioMicros)
+		switch dir {
+		case domain.DeltaDirectionUp:
+			title = ratioChangedUpTitle
+		case domain.DeltaDirectionDown:
+			title = ratioChangedDownTitle
+		default:
+			title = ratioChangedTitle
+		}
+		deltaText := ""
+		if event.BaselineRatioMicros == 0 && event.TodayRatioMicros > 0 {
+			deltaText = "0× → 非0×"
+		}
+		body, err = RenderRatioChanged(RatioChangedData{
+			SiteHost:             site.Host,
+			Protocol:             site.Protocol.String(),
+			GroupName:            event.GroupName,
+			PreviousName:         event.PreviousName,
+			HasYesterdayBaseline: event.HasYesterdayBaseline,
+			BaselineMicros:       event.BaselineRatioMicros,
+			TodayMicros:          event.TodayRatioMicros,
+			DeltaBps:             event.DeltaBps,
+			DeltaText:            deltaText,
+			DirectionLabel:       DirectionLabelZh(dir),
+			IsUp:                 dir == domain.DeltaDirectionUp,
+			IsDown:               dir == domain.DeltaDirectionDown,
+			NotificationTime:     event.TriggeredAt,
+		})
+
+	case domain.AlertKindThresholdExceeded:
+		title = thresholdExceededTitle
+		thresholdMicros := int64(0)
+		if event.ThresholdRatioMicros != nil {
+			thresholdMicros = *event.ThresholdRatioMicros
+		}
+		exceedMicros := event.TodayRatioMicros - thresholdMicros
+		if exceedMicros < 0 {
+			exceedMicros = 0
+		}
+		dir := domain.DeltaDirection(event.BaselineRatioMicros, event.TodayRatioMicros)
+		deltaText := ""
+		if event.BaselineRatioMicros == 0 && event.TodayRatioMicros > 0 {
+			deltaText = "0× → 非0×"
+		}
+		body, err = RenderThresholdExceeded(ThresholdExceededData{
+			SiteHost:             site.Host,
+			Protocol:             site.Protocol.String(),
+			GroupName:            event.GroupName,
+			PreviousName:         event.PreviousName,
+			HasYesterdayBaseline: event.HasYesterdayBaseline,
+			BaselineMicros:       event.BaselineRatioMicros,
+			TodayMicros:          event.TodayRatioMicros,
+			ThresholdMicros:      thresholdMicros,
+			ExceedMicros:         exceedMicros,
+			DeltaBps:             event.DeltaBps,
+			DeltaText:            deltaText,
+			DirectionLabel:       DirectionLabelZh(dir),
+			HasBaselineChange:    event.TodayRatioMicros != event.BaselineRatioMicros,
+			NotificationTime:     event.TriggeredAt,
+		})
+
+	case domain.AlertKindGroupRenamed:
+		title = groupRenamedTitle
+		body, err = RenderGroupRenamed(GroupRenamedData{
+			SiteHost:         site.Host,
+			Protocol:         site.Protocol.String(),
+			PreviousName:     event.PreviousName,
+			GroupName:        event.GroupName,
+			TodayMicros:      event.TodayRatioMicros,
+			NotificationTime: event.TriggeredAt,
+		})
+
+	case domain.AlertKindGroupMissing:
+		if site.Protocol == domain.SiteProtocolSub2API {
+			title = groupMissingSub2Title
+		} else {
+			title = groupMissingNewTitle
+		}
+		candData := make([]CandidateData, 0, len(candidates))
+		for _, c := range candidates {
+			candData = append(candData, CandidateData{
+				Name:        c.Name,
+				RatioMicros: c.RatioMicros,
+			})
+		}
+		body, err = RenderGroupMissing(GroupMissingData{
+			SiteHost:         site.Host,
+			Protocol:         site.Protocol.String(),
+			GroupName:        event.GroupName,
+			Candidates:       candData,
+			NotificationTime: event.TriggeredAt,
+		})
+
+	default:
+		return fmt.Errorf("unsupported alert kind %d", event.Kind)
+	}
+	if err != nil {
+		return fmt.Errorf("render alert message failed")
+	}
+
+	return s.deliver(ctx, ch.Id, ch.Kind, cfg, title, body)
+}
+
+// SendTest renders alert_test.tmpl and dispatches a live test notification using cfg
+// (渲染测试模板并向目标渠道发送一条实时测试告警)
+func (s *Service) SendTest(ctx context.Context, ch models.AlertChannels, cfg Config) error {
+	body, err := RenderTestAlert(TestAlertData{
+		ChannelName:      ch.Name,
+		ChannelKindLabel: ChannelKindLabelZh(ch.Kind),
+		NotificationTime: s.now(),
+	})
+	if err != nil {
+		return fmt.Errorf("render test alert failed")
+	}
+	return s.deliver(ctx, ch.Id, ch.Kind, cfg, testAlertTitle, body)
+}
+
+// deliver wraps outbound provider HTTP calls with recover and timeout, scrubbing channel and proxy secrets from all errors
+// (带超时与 recover 保护执行外发请求，并彻底过滤所有错误里的渠道凭据与代理地址)
+func (s *Service) deliver(ctx context.Context, channelID string, kind domain.ChannelKind, cfg Config, title, body string) (retErr error) {
+	defer func() {
+		if p := recover(); p != nil {
+			logx.WithContext(ctx).Errorf("notifier send panic channel=%s kind=%s: %v", channelID, kind, p)
+			retErr = fmt.Errorf("outbound send panic")
+		}
+	}()
+
+	sendCtx, cancel := context.WithTimeout(ctx, s.timeout)
+	defer cancel()
+
+	proxyCfg := s.proxySettings()
+	useProxy := ShouldUseProxy(kind, proxyCfg)
+
+	start := s.now()
+	logx.WithContext(ctx).Infof("notifier sending channel=%s kind=%s via_proxy=%v", channelID, kind, useProxy)
+
+	var err error
+	switch kind {
+	case domain.ChannelKindWecom:
+		err = s.sendWecom(sendCtx, cfg, body, useProxy, proxyCfg.URL)
+	case domain.ChannelKindDingTalk:
+		err = s.sendDingTalk(sendCtx, cfg, title, FormatForDingTalk(body), useProxy, proxyCfg.URL)
+	case domain.ChannelKindTelegram:
+		err = s.sendTelegram(sendCtx, cfg, FormatForTelegram(body), useProxy, proxyCfg.URL)
+	default:
+		err = fmt.Errorf("unsupported channel kind %d", kind)
+	}
+
+	elapsed := s.now().Sub(start)
+	if err != nil {
+		safe := scrubSecrets(err.Error(), cfg, proxyCfg.URL)
+		logx.WithContext(ctx).Errorf("notifier send failed channel=%s kind=%s via_proxy=%v elapsed=%s err=%s", channelID, kind, useProxy, elapsed, safe)
+		return errors.New(safe)
+	}
+	logx.WithContext(ctx).Infof("notifier send ok channel=%s kind=%s via_proxy=%v elapsed=%s", channelID, kind, useProxy, elapsed)
+	return nil
+}
+
+type wecomPayload struct {
+	MsgType  string `json:"msgtype"`
+	Markdown struct {
+		Content string `json:"content"`
+	} `json:"markdown"`
+}
+
+type webhookResp struct {
+	ErrCode int    `json:"errcode"`
+	ErrMsg  string `json:"errmsg"`
+}
+
+func (s *Service) sendWecom(ctx context.Context, cfg Config, content string, useProxy bool, proxyURL string) error {
+	payload := wecomPayload{MsgType: "markdown"}
+	payload.Markdown.Content = content
+	respBody, status, err := s.postJSON(ctx, cfg.WebhookURL, payload, useProxy, proxyURL)
+	if err != nil {
+		return err
+	}
+	if status < http.StatusOK || status >= http.StatusMultipleChoices {
+		return fmt.Errorf("wecom http %d", status)
+	}
+	var parsed webhookResp
+	if err := sonic.ConfigStd.Unmarshal(respBody, &parsed); err == nil && parsed.ErrCode != 0 {
+		return fmt.Errorf("wecom errcode=%d errmsg=%s", parsed.ErrCode, strings.TrimSpace(parsed.ErrMsg))
+	}
+	return nil
+}
+
+type dingTalkPayload struct {
+	MsgType  string `json:"msgtype"`
+	Markdown struct {
+		Title string `json:"title"`
+		Text  string `json:"text"`
+	} `json:"markdown"`
+}
+
+// SignDingTalk computes the DingTalk webhook timestamp (milliseconds) and Base64 HMAC-SHA256 signature
+// (按钉钉机器人加签规范计算毫秒时间戳与 Base64 编码的 HMAC-SHA256 签名)
+func SignDingTalk(secret string, now time.Time) (timestamp string, sign string) {
+	timestamp = strconv.FormatInt(now.UnixMilli(), 10)
+	mac := hmac.New(sha256.New, []byte(secret))
+	_, _ = mac.Write([]byte(timestamp + "\n" + secret))
+	sign = base64.StdEncoding.EncodeToString(mac.Sum(nil))
+	return timestamp, sign
+}
+
+func (s *Service) sendDingTalk(ctx context.Context, cfg Config, title, content string, useProxy bool, proxyURL string) error {
+	targetURL := cfg.WebhookURL
+	if cfg.Secret != "" {
+		parsed, err := url.Parse(targetURL)
+		if err != nil {
+			return fmt.Errorf("invalid dingtalk webhook")
+		}
+		ts, sign := SignDingTalk(cfg.Secret, s.now())
+		q := parsed.Query()
+		q.Set("timestamp", ts)
+		q.Set("sign", sign)
+		parsed.RawQuery = q.Encode()
+		targetURL = parsed.String()
+	}
+
+	payload := dingTalkPayload{MsgType: "markdown"}
+	payload.Markdown.Title = title
+	payload.Markdown.Text = content
+	respBody, status, err := s.postJSON(ctx, targetURL, payload, useProxy, proxyURL)
+	if err != nil {
+		return err
+	}
+	if status < http.StatusOK || status >= http.StatusMultipleChoices {
+		return fmt.Errorf("dingtalk http %d", status)
+	}
+	var parsed webhookResp
+	if err := sonic.ConfigStd.Unmarshal(respBody, &parsed); err == nil && parsed.ErrCode != 0 {
+		return fmt.Errorf("dingtalk errcode=%d errmsg=%s", parsed.ErrCode, strings.TrimSpace(parsed.ErrMsg))
+	}
+	return nil
+}
+
+type telegramPayload struct {
+	ChatID    string `json:"chat_id"`
+	Text      string `json:"text"`
+	ParseMode string `json:"parse_mode,omitempty"`
+}
+
+type telegramResp struct {
+	OK          bool   `json:"ok"`
+	ErrorCode   int    `json:"error_code"`
+	Description string `json:"description"`
+}
+
+func (s *Service) sendTelegram(ctx context.Context, cfg Config, content string, useProxy bool, proxyURL string) error {
+	targetURL := s.telegramBaseURL + "/bot" + cfg.BotToken + "/sendMessage"
+	payload := telegramPayload{
+		ChatID:    cfg.ChatID,
+		Text:      content,
+		ParseMode: telegramParseModeHTML,
+	}
+	respBody, status, err := s.postJSON(ctx, targetURL, payload, useProxy, proxyURL)
+	if err != nil {
+		return err
+	}
+	var parsed telegramResp
+	if uErr := sonic.ConfigStd.Unmarshal(respBody, &parsed); uErr == nil {
+		if !parsed.OK {
+			code := parsed.ErrorCode
+			if code == 0 {
+				code = status
+			}
+			return fmt.Errorf("telegram code=%d desc=%s", code, strings.TrimSpace(parsed.Description))
+		}
+		return nil
+	}
+	if status < http.StatusOK || status >= http.StatusMultipleChoices {
+		return fmt.Errorf("telegram http %d", status)
+	}
+	return nil
+}
+
+var errWebhookRedirectForbidden = errors.New("webhook redirects are forbidden")
+
+func forbidWebhookRedirect(_ *http.Request, _ []*http.Request) error {
+	return errWebhookRedirectForbidden
+}
+
+func (s *Service) postJSON(ctx context.Context, targetURL string, payload any, useProxy bool, proxyURL string) ([]byte, int, error) {
+	raw, err := sonic.ConfigStd.Marshal(payload)
+	if err != nil {
+		return nil, 0, fmt.Errorf("marshal webhook payload failed")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, targetURL, bytes.NewReader(raw))
+	if err != nil {
+		return nil, 0, fmt.Errorf("build outbound request failed")
+	}
+	req.Header.Set("Content-Type", "application/json; charset=utf-8")
+	req.Header.Set("User-Agent", userAgent)
+
+	// Always forbid redirects on outbound webhook calls (both direct and proxied) to block cross-host jumps
+	// (直连与代理外发一律禁止 HTTP 重定向，防止跨 Host 跳转或 HTTPS 降级)
+	var client http.Client
+	if useProxy {
+		tr, trErr := s.proxyPool.Transport(proxyURL)
+		if trErr != nil {
+			return nil, 0, errors.New("outbound proxy unavailable")
+		}
+		client = http.Client{
+			Transport:     tr,
+			Timeout:       s.timeout,
+			CheckRedirect: forbidWebhookRedirect,
+		}
+	} else {
+		client = *s.httpClient
+		client.CheckRedirect = forbidWebhookRedirect
+	}
+
+	resp, err := client.Do(req)
+	if err != nil {
+		if errors.Is(err, errWebhookRedirectForbidden) {
+			return nil, 0, fmt.Errorf("outbound request failed: %s", errWebhookRedirectForbidden.Error())
+		}
+		if useProxy {
+			// Map proxied transport failures to coarse safe categories so resolved internal proxy IPs never leak
+			// (代理外发传输层错误统一映射为粗粒度安全分类，绝不透出解析后的内网 IP:Port 原文)
+			return nil, 0, errors.New(probe.ClassifyProxyTransportError(err))
+		}
+		// Unwrap *url.Error so targetURL (holding bot_token / webhook key) never enters errors or logs;
+		// leave truncation to deliver() after scrubSecrets() completes.
+		// (解包 *url.Error 避免完整 URL 泄漏；不在截断前脱敏，统一由 deliver() 先脱敏后截断。)
+		var ue *url.Error
+		if errors.As(err, &ue) && ue.Err != nil {
+			return nil, 0, fmt.Errorf("outbound request failed: %s", ue.Err.Error())
+		}
+		return nil, 0, fmt.Errorf("outbound request failed")
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxProviderBodyBytes))
+	if err != nil {
+		return nil, resp.StatusCode, fmt.Errorf("read provider response failed")
+	}
+	return body, resp.StatusCode, nil
+}
+
+// SafeErrorSummary clamps an error message to a safe storage length (把外发错误截断为安全落库摘要)
+func SafeErrorSummary(err error) string {
+	if err == nil {
+		return ""
+	}
+	return clipSummary(err.Error())
+}
+
+func scrubSecrets(msg string, cfg Config, proxyURL string) string {
+	for _, secret := range []string{cfg.WebhookURL, cfg.Secret, cfg.BotToken} {
+		if secret != "" {
+			msg = strings.ReplaceAll(msg, secret, "[redacted]")
+		}
+	}
+	if proxyURL != "" {
+		msg = probe.ScrubProxyURL(msg, proxyURL)
+	}
+	return clipSummary(msg)
+}
+
+// clipSummary strips invalid UTF-8 and truncates by rune count so multi-byte characters are never split
+// (清理非法 UTF-8 并按字符数截断，避免中文错误串切坏触发 PostgreSQL 22021)
+func clipSummary(s string) string {
+	s = strings.TrimSpace(strings.ToValidUTF8(s, ""))
+	runes := []rune(s)
+	if len(runes) > maxSafeErrSummaryLen {
+		return string(runes[:maxSafeErrSummaryLen])
+	}
+	return s
+}

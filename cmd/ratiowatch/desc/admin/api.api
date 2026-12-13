@@ -1,0 +1,229 @@
+syntax = "v1"
+
+type (
+	// 管理员公开观察站项
+	AdminPublicSiteItem {
+		Id                string `json:"id"`                  // 公开站 UUID
+		Host              string `json:"host"`                // 规范化域名
+		Protocol          string `json:"protocol"`            // 站点协议（sub2api / newapi）
+		RatioPath         string `json:"ratio_path"`          // 倍率接口路径
+		Status            int16  `json:"status"`              // 状态（10=活跃 / 20=暂不可达 / 30=已屏蔽）
+		SourceKind        int16  `json:"source_kind"`         // 入池来源（10=首页试测 / 20=管理员录入 / 30=站长自证）
+		VerifiedBadge     int16  `json:"verified_badge"`      // 透明徽章（0=无 / 10=官方自证公开 / 20=社区赞助）
+		OfficialUrl       string `json:"official_url"`        // 脱敏官网链接
+		ObservedDays      int    `json:"observed_days"`       // 累计公开观测天数
+		Indexable         bool   `json:"indexable"`           // 是否满足索引条件
+		GroupCount        int    `json:"group_count"`         // 当前分组数
+		MinRatioMicros    int64  `json:"min_ratio_micros"`    // 当前最低微倍率
+		MedianRatioMicros int64  `json:"median_ratio_micros"` // 当前中位微倍率
+		MaxRatioMicros    int64  `json:"max_ratio_micros"`    // 当前最高微倍率
+		Changes30d        int    `json:"changes_30d"`         // 近 30 天调价次数
+		MaxHikeBps30d     int64  `json:"max_hike_bps_30d"`    // 近 30 天最大涨幅 bps
+		RenameCount30d    int    `json:"rename_count_30d"`    // 近 30 天改名次数
+		RemoveCount30d    int    `json:"remove_count_30d"`    // 近 30 天下架次数
+		FailStreak        int    `json:"fail_streak"`         // 连续失败次数
+		LastOkAt          int64  `json:"last_ok_at"`          // 最近成功采样时间（Unix 秒）
+		LastProbeAt       int64  `json:"last_probe_at"`       // 最近探测时间（Unix 秒）
+		BlockedReason     string `json:"blocked_reason"`      // 软屏蔽原因
+		BlockedBy         string `json:"blocked_by"`          // 软屏蔽操作人 ID
+		BlockedAt         int64  `json:"blocked_at"`          // 软屏蔽时间（Unix 秒）
+		CreatedAt         int64  `json:"created_at"`          // 创建时间（Unix 秒）
+		UpdatedAt         int64  `json:"updated_at"`          // 最近更新时间（Unix 秒）
+	}
+
+	// 管理员公开观察站顶部统计摘要
+	AdminPublicSiteStats {
+		Total       int64 `json:"total"`       // 公开站总数
+		Active      int64 `json:"active"`      // 活跃观测中
+		Unreachable int64 `json:"unreachable"` // 连续失败暂不可达
+		Blocked     int64 `json:"blocked"`     // 已软屏蔽（410）
+		Verified    int64 `json:"verified"`    // 官方自证公开站
+		Indexed     int64 `json:"indexed"`     // 已入索引与 sitemap
+	}
+
+	// 管理员公开观察站列表请求
+	AdminListPublicSitesReq {
+		Status   *int16 `form:"status,optional"`                               // 状态筛选（10=活跃 / 20=暂不可达 / 30=已屏蔽）
+		Badge    *int16 `form:"badge,optional"`                                // 徽章筛选（0=无 / 10=官方自证 / 20=社区赞助）
+		Protocol string `form:"protocol,optional" validate:"max=32"`           // 协议筛选（sub2api / newapi）
+		Q        string `form:"q,optional" validate:"max=128"`                 // 域名搜索
+		Page     int    `form:"page,default=1" validate:"min=1"`               // 页码
+		PageSize int    `form:"page_size,default=20" validate:"min=1,max=100"` // 每页条数
+	}
+
+	// 管理员公开观察站列表响应
+	AdminListPublicSitesResp {
+		Items        []AdminPublicSiteItem `json:"items"`          // 公开站明细列表
+		Total        int64                 `json:"total"`          // 总站点数
+		Page         int                   `json:"page"`           // 当前页码
+		PageSize     int                   `json:"page_size"`      // 每页条数
+		Stats        AdminPublicSiteStats  `json:"stats"`          // 全池状态统计摘要
+		IndexMinDays int                   `json:"index_min_days"` // 当前生效的最低入索引天数
+	}
+
+	// 管理员批量录入公开种子站请求
+	AdminBatchSubmitPublicSitesReq {
+		Hosts     []string `json:"hosts" validate:"required,min=1,max=50"` // 域名或 https:// 网址列表（单批最多 50 个）
+		Protocol  string   `json:"protocol,optional" validate:"max=32"`    // 可选协议（auto / sub2api / newapi，默认 auto）
+		RatioPath string   `json:"ratio_path,optional" validate:"max=255"` // 可选自定义倍率接口路径
+	}
+
+	// 单条批量录入结果
+	AdminBatchSubmitItem {
+		Input      string `json:"input"`                 // 原始输入字符串
+		Host       string `json:"host,omitempty"`        // 归一化后域名
+		SiteId     string `json:"site_id,omitempty"`     // 成功落库的公开站 ID
+		Protocol   string `json:"protocol,omitempty"`    // 探测命中的协议
+		GroupCount int    `json:"group_count,omitempty"` // 探测到的分组数
+		Ok         bool   `json:"ok"`                    // 该条是否成功
+		Action     string `json:"action,omitempty"`      // 动作（created / updated）
+		Error      string `json:"error,omitempty"`       // 失败或 SSRF 拦截原因
+		RefCode    int64  `json:"ref_code,omitempty"`    // 业务错误号
+	}
+
+	// 管理员批量录入公开种子站响应
+	AdminBatchSubmitPublicSitesResp {
+		Results      []AdminBatchSubmitItem `json:"results"`       // 逐条校验与探测明细
+		CreatedCount int                    `json:"created_count"` // 新建站点数
+		UpdatedCount int                    `json:"updated_count"` // 更新站点数
+		FailedCount  int                    `json:"failed_count"`  // 失败站点数
+	}
+
+	// 管理员编辑公开站徽章/链接或软屏蔽/恢复请求
+	AdminUpdatePublicSiteReq {
+		Id            string  `path:"id"`                                         // 公开站 ID
+		VerifiedBadge *int16  `json:"verified_badge,optional"`                    // 可选更新徽章（0=无 / 10=官方自证 / 20=社区赞助）
+		OfficialUrl   *string `json:"official_url,optional"`                      // 可选更新脱敏官网链接（https:// 或空串清空）
+		Status        *int16  `json:"status,optional"`                            // 可选目标状态（30=软屏蔽 / 10=恢复）
+		BlockedReason string  `json:"blocked_reason,optional" validate:"max=500"` // 软屏蔽原因（status=30 时必填）
+	}
+
+	// 管理员单站操作响应
+	AdminPublicSiteResp {
+		Site AdminPublicSiteItem `json:"site"` // 更新后的公开站明细
+	}
+
+	// 管理员申诉单视图
+	AdminPublicAppealItem {
+		Id         string `json:"id"`          // 申诉单 ID
+		Host       string `json:"host"`        // 涉及域名
+		AppealType int16  `json:"appeal_type"` // 申诉类型（10=数据异议 / 20=申请下架 / 30=官方自证）
+		Reason     string `json:"reason"`      // 申诉说明
+		Contact    string `json:"contact"`     // 联系方式
+		Status     int16  `json:"status"`      // 处理状态（10=待处理 / 20=已采纳 / 30=已驳回）
+		HandledBy  string `json:"handled_by"`  // 处理管理员 ID
+		HandleNote string `json:"handle_note"` // 处理备注
+		HandledAt  int64  `json:"handled_at"`  // 处理时间（Unix 秒）
+		CreatedAt  int64  `json:"created_at"`  // 提交时间（Unix 秒）
+		UpdatedAt  int64  `json:"updated_at"`  // 更新时间（Unix 秒）
+	}
+
+	// 管理员申诉列表请求
+	AdminListPublicAppealsReq {
+		Status   *int16 `form:"status,optional"`                               // 状态筛选（10=待处理 / 20=已采纳 / 30=已驳回）
+		Page     int    `form:"page,default=1" validate:"min=1"`               // 页码
+		PageSize int    `form:"page_size,default=20" validate:"min=1,max=100"` // 每页条数
+	}
+
+	// 管理员申诉列表响应
+	AdminListPublicAppealsResp {
+		Items        []AdminPublicAppealItem `json:"items"`         // 申诉列表
+		Total        int64                   `json:"total"`         // 总申诉数
+		PendingCount int64                   `json:"pending_count"` // 待处理申诉总数
+	}
+
+	// 管理员处理申诉单请求
+	AdminHandlePublicAppealReq {
+		Id         string `path:"id"`                                       // 申诉单 ID
+		Status     int16  `json:"status" validate:"required,oneof=20 30"`   // 处理状态（20=已采纳 / 30=已驳回）
+		HandleNote string `json:"handle_note" validate:"required,max=1000"` // 必填处理备注
+		BlockSite  bool   `json:"block_site,optional"`                      // 采纳时是否同事务联动软屏蔽该域名
+	}
+
+	// 管理员处理申诉单响应
+	AdminPublicAppealResp {
+		Appeal AdminPublicAppealItem `json:"appeal"` // 处理后的申诉单
+	}
+
+	// 管理员月度观察报告项
+	AdminPublicReportItem {
+		Id                 string `json:"id"`                   // 月报 ID
+		MonthKey           string `json:"month_key"`            // 月份键 YYYY-MM
+		Status             int16  `json:"status"`               // 状态（10=草稿 / 20=已发布）
+		ObservedSiteCount  int    `json:"observed_site_count"`  // 当月观测站数
+		TotalSnapshotCount int    `json:"total_snapshot_count"` // 当月快照数
+		ZeroHikeSiteCount  int    `json:"zero_hike_site_count"` // 当月零涨价站数
+		HikeEventCount     int    `json:"hike_event_count"`     // 当月涨价事件数
+		DropEventCount     int    `json:"drop_event_count"`     // 当月降价事件数
+		RenameEventCount   int    `json:"rename_event_count"`   // 当月改名事件数
+		RemoveEventCount   int    `json:"remove_event_count"`   // 当月下架事件数
+		MaxHikeBps         int64  `json:"max_hike_bps"`         // 当月最大单次涨幅 bps
+		SummaryZh          string `json:"summary_zh"`           // 中文客观摘要
+		SummaryEn          string `json:"summary_en"`           // 英文客观摘要
+		MetricsJson        string `json:"metrics_json"`         // 脱敏月度统计指标 JSON
+		PublishedAt        int64  `json:"published_at"`         // 发布时间（Unix 秒）
+		CreatedAt          int64  `json:"created_at"`           // 创建时间（Unix 秒）
+		UpdatedAt          int64  `json:"updated_at"`           // 更新时间（Unix 秒）
+	}
+
+	// 管理员月报列表响应
+	AdminListPublicReportsResp {
+		Items []AdminPublicReportItem `json:"items"` // 全部月度观察报告列表
+	}
+
+	// 管理员生成或刷新指定月份草稿请求
+	AdminGeneratePublicReportReq {
+		Month string `json:"month" validate:"required,len=7"` // 目标月份 YYYY-MM
+	}
+
+	// 管理员发布或撤回月报请求
+	AdminUpdatePublicReportReq {
+		Month  string `path:"month"`                                  // 目标月份 YYYY-MM
+		Status int16  `json:"status" validate:"required,oneof=10 20"` // 目标状态（10=草稿 / 20=已发布）
+	}
+
+	// 管理员单份月报响应
+	AdminPublicReportResp {
+		Report AdminPublicReportItem `json:"report"` // 月度报告详情
+	}
+
+	// 管理员系统设置单字段脱敏项
+	AdminSettingField {
+		Id           string `json:"id"`                     // 完整设置键名 group.key
+		Key          string `json:"key"`                    // 组内键名
+		Label        string `json:"label"`                  // 中文显示名
+		Hint         string `json:"hint"`                   // 说明文案
+		Type         string `json:"type"`                   // 类型（string / int / bool / json）
+		Secret       bool   `json:"secret"`                 // 是否密文字段（密文字段永不返回明文）
+		Required     bool   `json:"required"`               // 分组开启时是否必填
+		Immutable    bool   `json:"immutable"`              // 是否不可修改
+		DefaultValue string `json:"default_value"`          // 内置默认值展示串
+		Value        string `json:"value"`                  // 当前明文值（密文字段恒为空串）
+		IsSet        bool   `json:"is_set"`                 // 是否已在库中设置
+		MaskedValue  string `json:"masked_value,omitempty"` // 密文字段脱敏摘要
+	}
+
+	// 管理员系统设置分组视图
+	AdminSettingGroup {
+		Name       string              `json:"name"`       // 分组标识（site / auth / turnstile / probe / notify / proxy / public）
+		Label      string              `json:"label"`      // 分组中文名
+		Configured bool                `json:"configured"` // 分组当前是否已启用/配置完成
+		Fields     []AdminSettingField `json:"fields"`     // 分组下全部字段
+	}
+
+	// 管理员读取系统设置响应
+	AdminGetSettingsResp {
+		Groups []AdminSettingGroup `json:"groups"` // 按分组组织的脱敏设置清单
+	}
+
+	// 管理员按组热保存系统设置请求
+	AdminUpdateSettingsGroupReq {
+		Group  string            `path:"group"`                      // 设置分组名（site / auth / turnstile / probe / notify / proxy / public）
+		Values map[string]string `json:"values" validate:"required"` // 待保存的键值映射（密钥字段留空不覆盖已有密文）
+	}
+
+	// 管理员保存单组系统设置响应
+	AdminSettingsGroupResp {
+		Group AdminSettingGroup `json:"group"` // 保存并热重载后的分组脱敏视图
+	}
+)

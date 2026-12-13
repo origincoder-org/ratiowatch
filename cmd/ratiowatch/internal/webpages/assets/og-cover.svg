@@ -1,0 +1,152 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="55%" stop-color="#f6f7f9"/>
+      <stop offset="100%" stop-color="#eef5fa"/>
+    </linearGradient>
+    <linearGradient id="brandGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#19a1df"/>
+      <stop offset="100%" stop-color="#0088cc"/>
+    </linearGradient>
+    <linearGradient id="areaGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0088cc" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#0088cc" stop-opacity="0.02"/>
+    </linearGradient>
+    <filter id="cardShadow" x="-8%" y="-8%" width="116%" height="120%">
+      <feDropShadow dx="0" dy="14" stdDeviation="20" flood-color="#111827" flood-opacity="0.08"/>
+    </filter>
+  </defs>
+
+  <!-- Canvas -->
+  <rect width="1200" height="630" fill="url(#bgGrad)"/>
+  <!-- Subtle top accent bar -->
+  <rect width="1200" height="6" fill="#0088cc"/>
+
+  <!-- Subtle architectural grid lines -->
+  <g stroke="#e6e8ec" stroke-width="1" opacity="0.7">
+    <line x1="0" y1="548" x2="1200" y2="548"/>
+  </g>
+
+  <!-- Left Column: Brand & Core Positioning -->
+  <g transform="translate(56, 72)">
+    <!-- Brand Mark -->
+    <rect x="0" y="0" width="56" height="56" rx="15" fill="url(#brandGrad)"/>
+    <path d="M11 32h9l5.5-15 9 22 5.5-11h11" fill="none" stroke="#ffffff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+
+    <!-- Brand Name -->
+    <text x="72" y="37" fill="#111827" font-family="Hiragino Sans GB, Heiti SC, PingFang SC, Inter, sans-serif" font-size="26" font-weight="700" letter-spacing="-0.4">倍率监控服务 RatioWatch</text>
+
+    <!-- MIT Open Source Pill -->
+    <rect x="404" y="11" width="106" height="34" rx="9" fill="#e8f5fc" stroke="#bfe0f0" stroke-width="1.5"/>
+    <text x="457" y="34" text-anchor="middle" fill="#006699" font-family="Hiragino Sans GB, Inter, sans-serif" font-size="16" font-weight="600">MIT 开源</text>
+
+    <!-- Hero Headline -->
+    <text x="0" y="138" fill="#111827" font-family="Hiragino Sans GB, Heiti SC, PingFang SC, Inter, sans-serif" font-size="43" font-weight="700">不用 API Key</text>
+    <text x="0" y="198" fill="#111827" font-family="Hiragino Sans GB, Heiti SC, PingFang SC, Inter, sans-serif" font-size="43" font-weight="700">盯紧中转站分组倍率</text>
+
+    <!-- Positioning Subtitle -->
+    <text x="0" y="256" fill="#4b5563" font-family="Hiragino Sans GB, Heiti SC, Inter, sans-serif" font-size="19" font-weight="400">Sub2API / New API 分组倍率监控 · 30 天趋势 · 变价即告警</text>
+    <text x="0" y="292" fill="#6b7280" font-family="Inter, -apple-system, Helvetica Neue, sans-serif" font-size="18" font-weight="500">Keyless AI API Relay Ratio Monitor &amp; Threshold Alerts</text>
+
+    <!-- 3 Quantified Fact Pills -->
+    <g transform="translate(0, 336)">
+      <rect x="0" y="0" width="150" height="44" rx="10" fill="#ffffff" stroke="#d5d9e0" stroke-width="1.5"/>
+      <circle cx="22" cy="22" r="5" fill="#0088cc"/>
+      <text x="38" y="28" fill="#111827" font-family="Hiragino Sans GB, Inter, sans-serif" font-size="17" font-weight="600">5 分钟覆盖</text>
+
+      <rect x="164" y="0" width="148" height="44" rx="10" fill="#e9f6ef" stroke="#b7e4cc" stroke-width="1.5"/>
+      <circle cx="186" cy="22" r="5" fill="#188454"/>
+      <text x="202" y="28" fill="#146c43" font-family="Hiragino Sans GB, Inter, sans-serif" font-size="17" font-weight="600">零 API Key</text>
+
+      <rect x="326" y="0" width="184" height="44" rx="10" fill="#e8f5fc" stroke="#bfe0f0" stroke-width="1.5"/>
+      <circle cx="348" cy="22" r="5" fill="#0088cc"/>
+      <text x="364" y="28" fill="#006699" font-family="Hiragino Sans GB, Inter, sans-serif" font-size="17" font-weight="600">Docker 自托管</text>
+    </g>
+  </g>
+
+  <!-- Right Column: High-Contrast Miniature Console Step-Curve Card -->
+  <g transform="translate(626, 68)" filter="url(#cardShadow)">
+    <rect x="0" y="0" width="520" height="432" rx="18" fill="#ffffff" stroke="#e6e8ec" stroke-width="1.5"/>
+
+    <!-- Card Header Band -->
+    <path d="M18 0 H502 Q520 0 520 18 V58 H0 V18 Q0 0 18 0 Z" fill="#fafbfc"/>
+    <line x1="0" y1="58" x2="520" y2="58" stroke="#e6e8ec" stroke-width="1"/>
+    <circle cx="28" cy="29" r="6" fill="#188454"/>
+    <text x="46" y="35" fill="#111827" font-family="Hiragino Sans GB, Inter, sans-serif" font-size="17" font-weight="700">30 天倍率波动曲线 · 上限告警</text>
+    <text x="496" y="35" text-anchor="end" fill="#6b7280" font-family="Menlo, Monaco, monospace" font-size="15">5m · CST</text>
+
+    <!-- Group Summary Row -->
+    <g transform="translate(24, 78)">
+      <text x="0" y="24" fill="#111827" font-family="Menlo, Monaco, monospace" font-size="22" font-weight="700">claude-max</text>
+      <rect x="150" y="2" width="88" height="28" rx="7" fill="#e8f5fc" stroke="#bfe0f0" stroke-width="1.2"/>
+      <text x="194" y="21" text-anchor="middle" fill="#006699" font-family="Menlo, Monaco, monospace" font-size="15" font-weight="600">Sub2API</text>
+
+      <!-- Delta Badge -->
+      <rect x="372" y="0" width="100" height="32" rx="8" fill="#fff0ef" stroke="#e6bcbc" stroke-width="1.2"/>
+      <text x="422" y="22" text-anchor="middle" fill="#9c2b31" font-family="Menlo, Monaco, monospace" font-size="17" font-weight="700">+50.0%</text>
+
+      <text x="0" y="54" fill="#6b7280" font-family="Menlo, Monaco, monospace" font-size="16">1.00× → 1.50×</text>
+      <rect x="156" y="36" width="144" height="26" rx="6" fill="#fff0ef" stroke="#e6bcbc" stroke-width="1"/>
+      <text x="228" y="54" text-anchor="middle" fill="#9c2b31" font-family="Hiragino Sans GB, Inter, sans-serif" font-size="15" font-weight="600">超限 &gt; 1.20×</text>
+    </g>
+
+    <!-- Chart Frame -->
+    <g transform="translate(24, 156)">
+      <rect x="0" y="0" width="472" height="200" rx="12" fill="#f8f9fb" stroke="#e6e8ec" stroke-width="1.2"/>
+
+      <!-- Horizontal Grid -->
+      <line x1="66" y1="30" x2="450" y2="30" stroke="#e6e8ec" stroke-width="1"/>
+      <line x1="66" y1="90" x2="450" y2="90" stroke="#e6e8ec" stroke-width="1"/>
+      <line x1="66" y1="150" x2="450" y2="150" stroke="#e6e8ec" stroke-width="1"/>
+
+      <!-- Y Axis Labels -->
+      <text x="56" y="35" text-anchor="end" fill="#6b7280" font-family="Menlo, Monaco, monospace" font-size="14">1.60×</text>
+      <text x="56" y="95" text-anchor="end" fill="#6b7280" font-family="Menlo, Monaco, monospace" font-size="14">1.20×</text>
+      <text x="56" y="155" text-anchor="end" fill="#6b7280" font-family="Menlo, Monaco, monospace" font-size="14">0.80×</text>
+
+      <!-- Area under curve -->
+      <path d="M66 120 H170 V135 H264 V120 H364 V45 H444 V150 H66 Z" fill="url(#areaGrad)"/>
+
+      <!-- Dashed Threshold Line at 1.20x (y=90) -->
+      <line x1="66" y1="90" x2="450" y2="90" stroke="#b33a40" stroke-width="2.2" stroke-dasharray="7 5"/>
+      <rect x="74" y="61" width="110" height="24" rx="6" fill="#fff0ef" stroke="#e6bcbc" stroke-width="1"/>
+      <text x="129" y="78" text-anchor="middle" fill="#9c2b31" font-family="Hiragino Sans GB, Inter, sans-serif" font-size="14" font-weight="600">上限 1.20×</text>
+
+      <!-- Step Curve -->
+      <path d="M66 120 H170 V135 H264 V120 H364 V45 H444" fill="none" stroke="#0088cc" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+      <!-- Over-threshold red highlight -->
+      <path d="M364 45 H444" fill="none" stroke="#b33a40" stroke-width="3.8" stroke-linecap="round"/>
+
+      <!-- Sample Dots -->
+      <circle cx="170" cy="135" r="4.5" fill="#ffffff" stroke="#0088cc" stroke-width="2.6"/>
+      <circle cx="264" cy="120" r="4.5" fill="#ffffff" stroke="#0088cc" stroke-width="2.6"/>
+      <circle cx="364" cy="45" r="5" fill="#b33a40"/>
+      <circle cx="444" cy="45" r="6" fill="#b33a40" stroke="#fff0ef" stroke-width="3"/>
+
+      <!-- X Axis Labels -->
+      <text x="66" y="182" fill="#6b7280" font-family="Menlo, Monaco, monospace" font-size="14">Day 1</text>
+      <text x="255" y="182" text-anchor="middle" fill="#6b7280" font-family="Menlo, Monaco, monospace" font-size="14">Day 15</text>
+      <text x="444" y="182" text-anchor="end" fill="#111827" font-family="Menlo, Monaco, monospace" font-size="14" font-weight="700">Today</text>
+    </g>
+
+    <!-- Bottom Channel Chips -->
+    <g transform="translate(24, 376)">
+      <rect x="0" y="0" width="108" height="32" rx="8" fill="#eef1f4" stroke="#d5d9e0"/>
+      <text x="54" y="22" text-anchor="middle" fill="#4b5563" font-family="Hiragino Sans GB, Inter, sans-serif" font-size="15" font-weight="600">企业微信</text>
+
+      <rect x="120" y="0" width="108" height="32" rx="8" fill="#eef1f4" stroke="#d5d9e0"/>
+      <text x="174" y="22" text-anchor="middle" fill="#4b5563" font-family="Hiragino Sans GB, Inter, sans-serif" font-size="15" font-weight="600">钉钉加签</text>
+
+      <rect x="240" y="0" width="124" height="32" rx="8" fill="#e8f5fc" stroke="#bfe0f0"/>
+      <text x="302" y="22" text-anchor="middle" fill="#006699" font-family="Inter, sans-serif" font-size="15" font-weight="600">Telegram</text>
+
+      <rect x="376" y="0" width="96" height="32" rx="8" fill="#e9f6ef" stroke="#b7e4cc"/>
+      <text x="424" y="22" text-anchor="middle" fill="#146c43" font-family="Menlo, Monaco, monospace" font-size="14" font-weight="600">socks5h</text>
+    </g>
+  </g>
+
+  <!-- Bottom Footer Bar -->
+  <text x="56" y="596" fill="#4b5563" font-family="Menlo, Monaco, monospace" font-size="18" font-weight="600">github.com/origincoder-org/ratiowatch</text>
+  <text x="1146" y="596" text-anchor="end" fill="#6b7280" font-family="Hiragino Sans GB, Inter, sans-serif" font-size="18">仅读公开接口 · 零 API Key 留存 · Go + Vue 开源可审计</text>
+</svg>

@@ -1,0 +1,55 @@
+# Copy to etc/config.yaml (git-ignored) and fill in.
+# Only start-up items live here; all 7 runtime groups (site, auth, turnstile, probe, notify, proxy, public)
+# are hot-configured in /app/admin ("系统设置") and persisted in PostgreSQL settings table
+# (first boot also supports RATIOWATCH_* seed-if-unset env vars).
+# (复制为 etc/config.yaml（已被 git 忽略）后填写。这里只放启动项，站点/认证/Turnstile/探测/通知/代理/公开池
+# 全部 7 组运行配置统一在管理员后台 /app/admin「系统设置」在线热配置，首次启动也支持 RATIOWATCH_* 初始化空缺项。)
+Name: ratiowatch
+Host: 0.0.0.0
+Port: 8800
+Mode: dev # dev / test / pro (运行模式)
+MaxBytes: 1048576
+
+# go-zero built-ins that break the standard error body or duplicate our own middleware stay off
+# (go-zero 自带的、会破坏统一错误体或与自有中间件重复的项保持关闭)
+Middlewares:
+  MaxConns: false
+  Breaker: false
+  Timeout: false
+  Log: false
+
+Log:
+  ServiceName: ratiowatch
+  Mode: console
+  Level: info
+  Stat: false
+
+Database:
+  Driver: postgres
+  DSN: "host=127.0.0.1 port=5432 user=CHANGE_ME password=CHANGE_ME dbname=ratiowatch sslmode=disable" # Local or test database only (只连本地 / 测试库)
+  AutoMigrate: true # Always on: new tables and columns reach the database through CreateTable at boot (常开：新表新列靠启动时 CreateTable 落库)
+
+Redis:
+  Addrs:
+    - 127.0.0.1:6379
+  DB: 0 # Share one local Redis across projects; pick a distinct DB bucket per project (本机多项目共用同一 Redis 时，按项目分配不同 DB 桶)
+
+# AES-256-GCM keyring for secret settings and alert channel credentials:
+# key id -> base64 of 32 random bytes (e.g. openssl rand -base64 32); keep retired keys when rotating.
+# (密字段与告警渠道凭据的密钥环：密钥 ID → 32 字节随机密钥的 base64；轮换时务必保留旧密钥。)
+Secrets:
+  Current: k1
+  Keys:
+    k1: CHANGE_ME_BASE64_32_BYTES
+
+# Optional startup default administrator bootstrap; leave Email and Password empty to keep the
+# default "first registered user becomes admin" flow. Also supports RATIOWATCH_ADMIN_EMAIL /
+# RATIOWATCH_ADMIN_PASSWORD / RATIOWATCH_ADMIN_NAME env vars. Existing live accounts keep their
+# original password on restart (promote/activate only, never overwrite password).
+# (可选的启动默认管理员配置；Email 与 Password 均留空时沿用「空库首位注册用户自动成为管理员」。
+# 也支持通过 RATIOWATCH_ADMIN_EMAIL / RATIOWATCH_ADMIN_PASSWORD / RATIOWATCH_ADMIN_NAME 环境变量注入；
+# 若该邮箱已有未软删账号，启动时仅提权/激活并保留原密码，不会覆盖既有密码。)
+Admin:
+  Email: ""
+  Password: ""
+  Name: "Admin"

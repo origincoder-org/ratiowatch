@@ -1,0 +1,41 @@
+# Go build output (Go 编译产物)
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+/bin/
+__debug_bin*
+
+# Go test and profiling output (测试与性能分析产物)
+*.test
+*.out
+*.prof
+coverage.*
+
+# Go workspace (本地 Go 工作区)
+go.work
+go.work.sum
+
+# Runtime config holds secrets; only config.example.yaml is committed (运行配置含密钥，只提交 config.example.yaml)
+cmd/*/etc/*.yaml
+!cmd/*/etc/*.example.yaml
+.env
+.env.*
+!.env.example
+
+# Logs and local data (日志与本地数据)
+logs/
+*.log
+*.pid
+
+# Playwright MCP screenshots and walkthrough pages, kept out of git (Playwright MCP 截图与走查汇总页，不进 git)
+.playwright-mcp/
+
+# Editor and OS files (编辑器与系统文件)
+.idea
+.vscode
+*.swp
+*.swo
+*~
+.DS_Store

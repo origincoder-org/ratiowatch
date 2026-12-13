@@ -1,0 +1,41 @@
+# RatioWatch systemd service unit template.
+#
+# Quick setup:
+#   sudo useradd --system --home-dir /opt/ratiowatch --shell /usr/sbin/nologin ratiowatch
+#   sudo install -d -o ratiowatch -g ratiowatch -m 0750 /opt/ratiowatch /etc/ratiowatch
+#   sudo install -o ratiowatch -g ratiowatch -m 0755 ./ratiowatch /opt/ratiowatch/ratiowatch
+#   sudo install -o ratiowatch -g ratiowatch -m 0640 ./config.yaml /etc/ratiowatch/config.yaml
+#   # Optional environment file for ${VAR} expansion and first-boot RATIOWATCH_* seed-if-unset defaults:
+#   sudo touch /etc/ratiowatch/ratiowatch.env
+#   sudo chown ratiowatch:ratiowatch /etc/ratiowatch/ratiowatch.env
+#   sudo chmod 0600 /etc/ratiowatch/ratiowatch.env
+#   sudo cp deploy/systemd/ratiowatch.service /etc/systemd/system/ratiowatch.service
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now ratiowatch
+
+[Unit]
+Description=RatioWatch - AI API Relay Group Multiplier Monitor
+Documentation=https://github.com/origincoder-org/ratiowatch
+After=network-online.target postgresql.service redis-server.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ratiowatch
+Group=ratiowatch
+WorkingDirectory=/opt/ratiowatch
+Environment=TZ=Asia/Shanghai
+EnvironmentFile=-/etc/ratiowatch/ratiowatch.env
+ExecStart=/opt/ratiowatch/ratiowatch -f /etc/ratiowatch/config.yaml
+Restart=on-failure
+RestartSec=5s
+LimitNOFILE=65536
+
+# Security hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

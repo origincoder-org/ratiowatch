@@ -1,0 +1,534 @@
+@import 'tailwindcss';
+
+/*
+ * Design tokens: change colors and fonts here only; pages and components use token class names, never raw color values.
+ * Adapted from telegramd light precision palette with coordinated dark mode support.
+ * (设计令牌：改色、改字体只改这里；页面和组件只用令牌类名，不直接写色值；对齐 telegramd 浅色质感并兼容暗色主题)
+ */
+@theme {
+  --font-sans:
+    Inter, -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB',
+    'Microsoft YaHei', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: 'SF Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Font sizes start at 14px; no smaller size exists (字号最小 14px，没有更小的档) */
+  --text-*: initial;
+  --text-sm: 14px;
+  --text-sm--line-height: 21px;
+  --text-base: 16px;
+  --text-base--line-height: 24px;
+  --text-lg: 18px;
+  --text-lg--line-height: 26px;
+  --text-xl: 20px;
+  --text-xl--line-height: 28px;
+  --text-2xl: 26px;
+  --text-2xl--line-height: 34px;
+  --text-3xl: 30px;
+  --text-3xl--line-height: 38px;
+
+  /* Token values live in the palette below and switch with data-theme (令牌的取值在下面的配色里，随 data-theme 切换) */
+  --color-primary: var(--pri);
+  --color-primary-fg: var(--pri-fg); /* Text on primary or danger background (主色、危险底上的文字) */
+  --color-primary-hover: var(--pri-hover);
+  --color-primary-active: var(--pri-active);
+  --color-primary-soft: var(--pri-soft); /* Selected / emphasis background (选中、强调的浅底) */
+  --color-primary-tint: var(--pri-tint); /* Subtle tint background (柔和提示浅底) */
+  --color-primary-border: var(--pri-border);
+
+  --color-selected-row: var(--sel-row);
+  --color-selected-row-hover: var(--sel-row-hover);
+
+  --color-success: var(--ok);
+  --color-success-soft: var(--ok-soft);
+  --color-success-ink: var(--ok-ink);
+  --color-success-border: var(--ok-border);
+
+  /* Ratio delta semantic tokens: up = price increase (red), down = price decrease (green) (倍率语义色：上涨红、下跌绿) */
+  --color-up-bg: var(--bad-soft);
+  --color-up-fg: var(--bad-ink);
+  --color-up-border: var(--bad-border);
+  --color-down-bg: var(--ok-soft);
+  --color-down-fg: var(--ok-ink);
+  --color-down-border: var(--ok-border);
+
+  --color-warning: var(--warn);
+  --color-warning-soft: var(--warn-soft);
+  --color-warning-ink: var(--warn-ink);
+  --color-warning-border: var(--warn-border);
+
+  --color-danger: var(--bad);
+  --color-danger-soft: var(--bad-soft);
+  --color-danger-ink: var(--bad-ink);
+  --color-danger-border: var(--bad-border);
+  --color-danger-row: var(--bad-row);
+
+  --color-info-soft: var(--tg-soft);
+  --color-info-ink: var(--tg-ink);
+  --color-info-border: var(--tg-border);
+
+  --color-neutral-soft: var(--neutral-soft);
+  --color-neutral-ink: var(--neutral-ink);
+  --color-neutral-border: var(--neutral-border);
+
+  --color-ink: var(--fg); /* Primary body text (正文) */
+  --color-ink-secondary: var(--fg-secondary); /* Secondary body text (次级正文) */
+  --color-muted: var(--mute); /* Muted helper text (辅助文字) */
+  --color-line: var(--line); /* Borders and dividers (细描边、分割线) */
+  --color-line-strong: var(--line-strong); /* Control borders (控件边框) */
+  --color-line-hover: var(--line-hover);
+
+  --color-canvas: var(--bg); /* Page background (页面画布底色) */
+  --color-surface: var(--bar); /* Cards, dialogs, inputs (卡片、弹窗、输入框底色) */
+  --color-surface-subtle: var(--surface-subtle); /* Subtle hover/nested surface (柔和悬停/内嵌底色) */
+  --color-surface-hover: var(--surface-hover);
+  --color-surface-band: var(--surface-band); /* Bar/footer band surface (工具栏/底栏底色) */
+  --color-header-bg: var(--header-bg);
+  --color-dialog-scrim: var(--scrim);
+
+  --radius-card: 14px;
+  --radius-dialog: 14px;
+  --radius-row: 10px;
+  --radius-control: 9px;
+  --radius-badge: 7px;
+
+  --shadow-card: var(--shadow-card-val);
+  --shadow-modal: var(--shadow-modal-val);
+  --shadow-pop: var(--shadow-pop-val);
+}
+
+/* Palette: light is the default (telegramd precision), dark follows system or stored choice (配色：默认亮色，暗色协调适配) */
+:root {
+  --bg: #f6f7f9;
+  --bar: #ffffff;
+  --surface-subtle: #f8f9fb;
+  --surface-hover: #f4f6f8;
+  --surface-band: #fafbfc;
+  --header-bg: rgb(255 255 255 / 0.94);
+
+  --fg: #111827;
+  --fg-secondary: #4b5563;
+  --mute: #6b7280;
+
+  --line: #e6e8ec;
+  --line-strong: #d5d9e0;
+  --line-hover: #c5ccd6;
+
+  --pri: #0088cc;
+  --pri-fg: #ffffff;
+  --pri-hover: #0077b3;
+  --pri-active: #006699;
+  --pri-soft: #e8f5fc;
+  --pri-tint: #f2fafe;
+  --pri-border: #bfe0f0;
+  --brand-from: #19a1df;
+  --brand-to: #0088cc;
+  --brand-shadow: 0 2px 8px rgb(0 136 204 / 0.22);
+
+  --sel-row: #edf7fe;
+  --sel-row-hover: #e1f2fd;
+
+  --ok: #188454;
+  --ok-soft: #e9f6ef;
+  --ok-ink: #146c43;
+  --ok-border: #b7e4cc;
+  --ok-ring: rgb(24 132 84 / 0.16);
+
+  --warn: #d98a16;
+  --warn-soft: #fff4df;
+  --warn-ink: #99600b;
+  --warn-border: #f1dfba;
+
+  --bad: #b33a40;
+  --bad-soft: #fff0ef;
+  --bad-ink: #9c2b31;
+  --bad-border: #e6bcbc;
+  --bad-row: rgb(255 240 239 / 0.48);
+  --bad-ring: rgb(179 58 64 / 0.18);
+
+  --tg-soft: #eef4ff;
+  --tg-ink: #1d5bbf;
+  --tg-border: #c5d9fb;
+
+  --neutral-soft: #eef1f4;
+  --neutral-ink: #4b5563;
+  --neutral-border: #d5d9e0;
+
+  --dot-muted: #9ca3af;
+  --dot-muted-ring: rgb(156 163 175 / 0.22);
+  --pri-ring: rgb(0 136 204 / 0.18);
+  --switch-track: #cbd5e1;
+  --switch-knob: #ffffff;
+  --switch-knob-shadow: 0 1px 3px rgb(17 24 39 / 0.22);
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%236b7280' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+
+  --scrim: rgb(17 24 39 / 0.38);
+  --shadow-card-val: 0 2px 4px rgb(24 43 61 / 0.03), 0 10px 28px rgb(24 43 61 / 0.04);
+  --shadow-modal-val: 0 20px 60px rgb(17 24 39 / 0.24);
+  --shadow-pop-val: 0 10px 30px rgb(17 24 39 / 0.12);
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  --bg: #0d1117;
+  --bar: #131922;
+  --surface-subtle: #18202c;
+  --surface-hover: #1e2736;
+  --surface-band: #10161e;
+  --header-bg: rgb(19 25 34 / 0.92);
+
+  --fg: #e6edf3;
+  --fg-secondary: #b1bac4;
+  --mute: #8b949e;
+
+  --line: #253041;
+  --line-strong: #324054;
+  --line-hover: #44556e;
+
+  --pri: #29a9eb;
+  --pri-fg: #07131c;
+  --pri-hover: #45b7f2;
+  --pri-active: #6cc8f7;
+  --pri-soft: #102a3c;
+  --pri-tint: #0e2230;
+  --pri-border: #1d4e6e;
+  --brand-from: #38bdf8;
+  --brand-to: #0284c7;
+  --brand-shadow: 0 2px 10px rgb(41 169 235 / 0.25);
+
+  --sel-row: #112a3d;
+  --sel-row-hover: #16344a;
+
+  --ok: #2fbf71;
+  --ok-soft: #102b1f;
+  --ok-ink: #6ee0a0;
+  --ok-border: #1e553b;
+  --ok-ring: rgb(47 191 113 / 0.22);
+
+  --warn: #e6a23c;
+  --warn-soft: #2e220f;
+  --warn-ink: #f6c978;
+  --warn-border: #5a4219;
+
+  --bad: #e05d64;
+  --bad-soft: #31171a;
+  --bad-ink: #f8a2a7;
+  --bad-border: #612a30;
+  --bad-row: rgb(49 23 26 / 0.55);
+  --bad-ring: rgb(224 93 100 / 0.24);
+
+  --tg-soft: #12243e;
+  --tg-ink: #7eb6ff;
+  --tg-border: #254878;
+
+  --neutral-soft: #1c2430;
+  --neutral-ink: #b1bac4;
+  --neutral-border: #324054;
+
+  --dot-muted: #6e7681;
+  --dot-muted-ring: rgb(110 118 129 / 0.24);
+  --pri-ring: rgb(41 169 235 / 0.24);
+  --switch-track: #3b495e;
+  --switch-knob: #e6edf3;
+  --switch-knob-shadow: 0 1px 3px rgb(0 0 0 / 0.45);
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%238b949e' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+
+  --scrim: rgb(0 0 0 / 0.62);
+  --shadow-card-val: 0 2px 6px rgb(0 0 0 / 0.24), 0 10px 28px rgb(0 0 0 / 0.28);
+  --shadow-modal-val: 0 24px 64px rgb(0 0 0 / 0.52);
+  --shadow-pop-val: 0 12px 32px rgb(0 0 0 / 0.42);
+  color-scheme: dark;
+}
+
+@layer base {
+  html {
+    accent-color: var(--pri);
+    -webkit-text-size-adjust: 100%;
+  }
+  html,
+  body {
+    @apply bg-canvas text-ink;
+    min-width: 320px;
+  }
+  body {
+    font-size: 16px;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overflow-x: clip;
+  }
+  *,
+  ::before,
+  ::after {
+    border-color: var(--color-line);
+  }
+}
+
+/* Top-layer native <dialog> scroll containment and backdrop transitions (Modern Web Guidance) */
+dialog.rw-dialog {
+  margin: auto;
+  padding: 0;
+  max-width: calc(100vw - 24px);
+  max-height: min(90dvh, 780px);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-dialog);
+  background: var(--bar);
+  color: var(--fg);
+  box-shadow: var(--shadow-modal-val);
+  overflow: hidden;
+}
+
+dialog.rw-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+dialog.rw-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.rw-dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background-color: var(--scrim);
+  backdrop-filter: blur(3px);
+}
+
+/* Keep manual popover toast container anchored cleanly above top-layer dialogs (弹窗顶层之上展示 Toast) */
+.rw-toast-popover {
+  position: fixed;
+  inset: 76px 20px auto auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: visible;
+  max-width: calc(100vw - 32px);
+}
+
+@layer components {
+  .brand-mark {
+    display: grid;
+    place-items: center;
+    background: linear-gradient(145deg, var(--brand-from), var(--brand-to));
+    color: var(--pri-fg);
+    box-shadow: var(--brand-shadow);
+  }
+
+  .btn {
+    @apply inline-flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-control border border-transparent px-4 text-sm font-semibold whitespace-nowrap transition-colors select-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-sm {
+    @apply min-h-10 rounded-lg px-3 text-sm sm:min-h-9;
+  }
+  .btn-primary {
+    @apply border-primary bg-primary text-primary-fg hover:border-primary-hover hover:bg-primary-hover active:border-primary-active active:bg-primary-active;
+  }
+  .btn-secondary {
+    @apply border-line-strong bg-surface text-ink-secondary hover:border-line-hover hover:bg-surface-hover hover:text-ink;
+  }
+  .btn-soft-primary {
+    @apply border-primary-border bg-primary-soft text-primary-active hover:border-primary hover:bg-primary-tint;
+  }
+  .btn-danger {
+    @apply border-danger bg-danger text-primary-fg hover:bg-danger/90;
+  }
+  .btn-danger-ghost {
+    @apply border-transparent bg-transparent text-muted hover:border-danger-border hover:bg-danger-soft hover:text-danger-ink;
+  }
+  .btn-ghost {
+    @apply text-muted hover:bg-surface-hover hover:text-ink;
+  }
+  .btn-link {
+    @apply inline-flex min-h-7 cursor-pointer items-center gap-1 rounded-md px-2 text-sm font-semibold whitespace-nowrap text-primary-active transition-colors hover:bg-primary-soft focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none;
+  }
+  .icon-btn {
+    @apply inline-grid size-10 shrink-0 cursor-pointer place-items-center rounded-control text-muted transition-colors hover:bg-surface-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50 sm:size-9;
+  }
+
+  .input {
+    @apply min-h-10 w-full rounded-control border border-line-strong bg-surface px-3 text-sm text-ink transition-colors placeholder:text-muted/75 focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none disabled:bg-surface-subtle disabled:text-muted;
+  }
+
+  /* Custom-chevron native select with comfortable right inset across light & dark themes (原生下拉自定义箭头与右侧留白) */
+  select.input,
+  .rw-select {
+    appearance: none;
+    -webkit-appearance: none;
+    cursor: pointer;
+    padding-right: 2.25rem;
+    background-image: var(--select-chevron);
+    background-repeat: no-repeat;
+    background-position: right 0.7rem center;
+    background-size: 16px 16px;
+  }
+
+  .card {
+    @apply rounded-card border border-line bg-surface shadow-card;
+  }
+
+  .badge {
+    @apply inline-flex min-h-6 items-center rounded-badge border border-neutral-border bg-neutral-soft px-2 text-sm font-semibold text-neutral-ink;
+  }
+  .badge-success {
+    @apply border-success-border bg-success-soft text-success-ink;
+  }
+
+  .link {
+    @apply font-semibold text-primary-active transition-colors hover:text-primary;
+  }
+
+  .dialog-backdrop {
+    @apply bg-dialog-scrim;
+  }
+
+  .status-dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    flex-shrink: 0;
+    background: var(--ok);
+    box-shadow: 0 0 0 3px var(--ok-ring);
+  }
+  .status-dot-muted {
+    background: var(--dot-muted);
+    box-shadow: 0 0 0 3px var(--dot-muted-ring);
+  }
+  .status-dot-danger {
+    background: var(--bad);
+    box-shadow: 0 0 0 3px var(--bad-ring);
+  }
+  .status-dot-primary {
+    background: var(--pri);
+    box-shadow: 0 0 0 3px var(--pri-ring);
+  }
+  .sync-dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    flex-shrink: 0;
+    background: var(--pri);
+    box-shadow: 0 0 0 3px var(--pri-ring);
+  }
+
+  /* Custom checkbox matching telegramd precision (自定义复选框) */
+  .rw-check {
+    appearance: none;
+    -webkit-appearance: none;
+    width: 18px;
+    height: 18px;
+    flex-shrink: 0;
+    margin: 0;
+    border-radius: 5px;
+    border: 1.5px solid var(--line-strong);
+    background: var(--bar);
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    transition:
+      background-color 140ms ease-out,
+      border-color 140ms ease-out;
+  }
+  .rw-check::after {
+    content: '';
+    width: 10px;
+    height: 6px;
+    border-left: 2px solid var(--pri-fg);
+    border-bottom: 2px solid var(--pri-fg);
+    transform: rotate(-45deg) translate(0.5px, -1px) scale(0);
+    transition: transform 140ms ease-out;
+  }
+  .rw-check:checked {
+    background: var(--pri);
+    border-color: var(--pri);
+  }
+  .rw-check:checked::after {
+    transform: rotate(-45deg) translate(0.5px, -1px) scale(1);
+  }
+  .rw-check:focus-visible {
+    outline: 2px solid var(--pri);
+    outline-offset: 2px;
+  }
+
+  /* Accessible switch toggle (无障碍启停开关) */
+  .rw-switch {
+    appearance: none;
+    -webkit-appearance: none;
+    position: relative;
+    width: 44px;
+    height: 24px;
+    margin: 0;
+    border-radius: 999px;
+    background: var(--switch-track);
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background-color 160ms ease-out;
+  }
+  .rw-switch::after {
+    content: '';
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: var(--switch-knob);
+    box-shadow: var(--switch-knob-shadow);
+    transition: transform 160ms ease-out;
+  }
+  .rw-switch:checked {
+    background: var(--pri);
+  }
+  .rw-switch:checked::after {
+    transform: translateX(20px);
+  }
+  .rw-switch:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+  .rw-switch:focus-visible {
+    outline: 2px solid var(--pri);
+    outline-offset: 2px;
+  }
+
+  /* Segmented radio indicator ring (协议卡片单选指示环) */
+  .rw-radio-ring {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    border: 1.5px solid var(--line-strong);
+    background: var(--bar);
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    transition: border-color 140ms ease-out;
+  }
+  .rw-radio-ring::after {
+    content: '';
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--pri);
+    transform: scale(0);
+    transition: transform 140ms ease-out;
+  }
+  .rw-radio-ring-checked {
+    border-color: var(--pri);
+  }
+  .rw-radio-ring-checked::after {
+    transform: scale(1);
+  }
+
+  .console-table {
+    @apply w-full border-collapse text-base;
+  }
+  .console-table th {
+    @apply border-b border-line bg-canvas px-4 py-3 text-left font-medium text-muted;
+  }
+  .console-table td {
+    @apply border-b border-line px-4 py-3 align-middle text-ink;
+  }
+  .console-table tbody tr:last-child td {
+    @apply border-b-0;
+  }
+}

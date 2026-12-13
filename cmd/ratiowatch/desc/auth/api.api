@@ -1,0 +1,52 @@
+syntax = "v1"
+
+type (
+	// 邮箱密码注册请求
+	RegisterReq {
+		Email          string `json:"email" validate:"required,max=128"`            // 注册邮箱
+		Password       string `json:"password" validate:"required,min=8"`           // 登录密码（8–72 字节）
+		Nickname       string `json:"nickname,optional" validate:"max=64"`          // 选填昵称
+		TurnstileToken string `json:"turnstile_token,optional" validate:"max=4096"` // Cloudflare Turnstile 人机验证令牌（服务端开启时必填）
+	}
+
+	// 邮箱密码登录请求
+	LoginReq {
+		Email          string `json:"email" validate:"required,max=128"`            // 登录邮箱
+		Password       string `json:"password" validate:"required,max=256"`         // 登录密码
+		TurnstileToken string `json:"turnstile_token,optional" validate:"max=4096"` // Cloudflare Turnstile 人机验证令牌（服务端开启时必填）
+	}
+
+	// 当前登录用户公开档案
+	UserProfile {
+		Id        string `json:"id"`         // 用户 ID
+		Email     string `json:"email"`      // 邮箱
+		Nickname  string `json:"nickname"`   // 昵称
+		Role      string `json:"role"`       // 账号角色（user / admin）
+		Status    string `json:"status"`     // 账号状态（active / disabled）
+		CreatedAt int64  `json:"created_at"` // 注册时间（Unix 秒）
+	}
+
+	// 注册与登录成功响应
+	AuthResp {
+		Token           string      `json:"token"`            // 一次性下发的会话访问令牌
+		ExpiresAt       int64       `json:"expires_at"`       // 会话过期时间（Unix 秒）
+		User            UserProfile `json:"user"`             // 当前登录用户信息
+		ProxyConfigured bool        `json:"proxy_configured"` // 服务端是否已配置并启用全局出站代理
+	}
+
+	// 退出登录响应
+	LogoutResp struct{}
+
+	// 查询当前登录用户响应
+	MeResp {
+		User            UserProfile `json:"user"`             // 当前登录用户信息
+		ProxyConfigured bool        `json:"proxy_configured"` // 服务端是否已配置并启用全局出站代理
+	}
+
+	// 公开认证配置响应
+	AuthConfigResp {
+		RegisterEnabled  bool   `json:"register_enabled"`   // 服务端是否开放邮箱自助注册
+		TurnstileEnabled bool   `json:"turnstile_enabled"`  // 服务端是否开启 Cloudflare Turnstile 人机验证
+		TurnstileSiteKey string `json:"turnstile_site_key"` // Cloudflare Turnstile 公开 Site Key（关闭或配置异常时为空）
+	}
+)

@@ -1,0 +1,775 @@
+{{define "content"}}
+{{$h := .Home}}
+<!-- Hero Section -->
+<section class="hero" aria-labelledby="hero-heading">
+  <div id="hero-grid" class="container hero-grid">
+    <!-- Left: H1 + Definition-First Answer Capsule + Keyless Instant Check -->
+    <div class="hero-copy">
+      <div class="hero-top-group">
+        <h1 id="hero-heading" class="hero-h1">{{$h.HeroLine1}} <br>{{$h.HeroLine2}}</h1>
+        <p class="hero-capsule">{{$h.AnswerCapsule}}</p>
+
+        <!-- Keyless Instant Check (#quick-check) -->
+        <div id="quick-check" class="quick-check" aria-labelledby="quick-check-heading">
+        <div class="quick-check-head">
+          <div id="quick-check-heading" class="quick-check-title">
+            <span class="live-dot" aria-hidden="true"></span>
+            {{$h.QuickTitle}}
+          </div>
+          <span class="quick-check-note">{{$h.QuickNote}}</span>
+        </div>
+
+        <form id="quick-check-form" class="quick-form" novalidate>
+          <label class="skip-link" for="quick-url-input">{{$h.QuickInputLabel}}</label>
+          <input
+            id="quick-url-input"
+            class="url-input"
+            type="text"
+            inputmode="url"
+            autocomplete="off"
+            spellcheck="false"
+            value=""
+            placeholder="{{$h.QuickPlaceholder}}"
+          >
+          <button type="submit" id="quick-submit-btn" class="btn btn-primary">{{$h.QuickSubmit}}</button>
+        </form>
+
+        <div class="quick-controls">
+          <div class="proto-group" role="group" aria-label="{{$h.ProtoGroupAria}}">
+            <button type="button" class="proto-btn" data-proto="auto" aria-pressed="true">{{$h.ProtoAuto}}</button>
+            <button type="button" class="proto-btn mono" data-proto="sub2api" aria-pressed="false">Sub2API</button>
+            <button type="button" class="proto-btn mono" data-proto="newapi" aria-pressed="false">New API</button>
+          </div>
+          <button type="button" id="custom-path-btn" class="custom-path-toggle" aria-expanded="false" aria-controls="custom-path-row">
+            {{$h.CustomPathToggle}}
+          </button>
+        </div>
+
+        <div id="custom-path-row" class="custom-path-row" hidden>
+          <label for="custom-path-input">{{$h.CustomPathLabel}}</label>
+          <input
+            id="custom-path-input"
+            class="url-input"
+            type="text"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="{{$h.CustomPathPlaceholder}}"
+          >
+        </div>
+
+        {{if $h.ShowPublishOption}}
+        <label class="optin-row" for="quick-publish-snapshot">
+          <input type="checkbox" id="quick-publish-snapshot" name="publish_snapshot"{{if $h.DefaultPublishSnapshot}} checked{{end}}>
+          <span><strong>{{$h.OptInLabelStrong}}</strong>{{$h.OptInLabelTail}}</span>
+        </label>
+        {{end}}
+
+        <div class="sample-row">
+          <span>{{$h.SamplePrefix}}</span>
+          {{if $h.FeaturedSites}}
+            {{range $i, $site := $h.FeaturedSites}}{{if lt $i 3}}
+            <button type="button" class="sample-chip" data-sample="https://{{$site.Host}}/" data-sample-proto="{{$site.Protocol}}">{{$site.Host}}</button>
+            {{end}}{{end}}
+          {{else}}
+            <button type="button" class="sample-chip" data-sample="https://relay-alpha.example/" data-sample-proto="auto">relay-alpha.example</button>
+            <button type="button" class="sample-chip" data-sample="https://api-nova.example/" data-sample-proto="auto">api-nova.example</button>
+          {{end}}
+        </div>
+
+        <div id="quick-result" class="quick-result" aria-live="polite" hidden></div>
+        </div>
+      </div>
+
+      <div class="hero-bottom-group">
+        <div class="hero-actions">
+          <a
+            id="hero-primary-cta"
+            class="btn btn-primary"
+            href="/register"
+            data-auth-trigger="register"
+            data-auth-cta
+            data-guest-href="/register"
+            data-guest-label="{{$h.HeroPrimaryCTA}}"
+            data-authed-href="/app"
+            data-authed-label="{{$h.HeroConsoleCTA}}"
+          >{{$h.HeroPrimaryCTA}}</a>
+          <a class="btn btn-secondary" href="#self-host">{{$h.HeroSecondaryCTA}}</a>
+          <a class="btn btn-soft auth-guest-only" href="/app" data-auth-trigger="login">{{$h.HeroConsoleCTA}}</a>
+        </div>
+
+        <div class="hero-facts">
+          {{range $h.HeroFacts}}
+          <span class="hero-fact-item">
+            <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4.5 10.5 3.5 3.5 7.5-8"/></svg>
+            {{.}}
+          </span>
+          {{end}}
+        </div>
+      </div>
+    </div>
+
+    <!-- Right: Interactive Live Console Preview Card -->
+    <div class="preview-shell" aria-label="{{$h.PreviewAria}}">
+      <div class="preview-topbar">
+        <div class="preview-title-row">
+          <span class="live-dot" aria-hidden="true"></span>
+          <span>{{$h.PreviewTopTitle}}</span>
+        </div>
+        <span class="preview-cadence mono">{{$h.PreviewCadence}}</span>
+      </div>
+
+      <div class="preview-tablist" role="tablist" aria-label="{{$h.PreviewTabsAria}}">
+        <button type="button" class="preview-tab" role="tab" id="tab-today" aria-selected="true" tabindex="0">{{$h.TabToday}}</button>
+        <button type="button" class="preview-tab" role="tab" id="tab-trend" aria-selected="false" tabindex="-1">{{$h.TabTrend}}</button>
+        <button type="button" class="preview-tab" role="tab" id="tab-alert" aria-selected="false" tabindex="-1">{{$h.TabAlert}}</button>
+      </div>
+
+      <div class="preview-panels">
+        <!-- Panel 1: Today Ratio Comparison -->
+        <div class="preview-panel" role="tabpanel" id="panel-today" aria-labelledby="tab-today" tabindex="0">
+          <div class="preview-panel-body">
+            <div class="feed-strip">
+              <span>{{$h.FeedBaselineLabel}}</span>
+              <div class="feed-counts">
+                <span class="badge badge-pri">{{$h.BadgeChanged}}</span>
+                <span class="badge badge-up">{{$h.BadgeExceeded}}</span>
+                <span class="badge badge-warn">{{$h.BadgeMissing}}</span>
+              </div>
+            </div>
+
+            <div class="feed-list">
+              <!-- Row 1: Up + Exceeded threshold -->
+              <div class="ratio-row ratio-row-alert">
+                <div class="rr-main">
+                  <div class="rr-top">
+                    <span class="rr-group">claude-max</span>
+                    <span class="badge badge-pri mono">Sub2API</span>
+                    <span class="badge badge-up">{{$h.Row1AlertBadge}}</span>
+                  </div>
+                  <div class="rr-meta">
+                    <span class="rr-host">relay-alpha.example.ai</span>
+                    <span>{{$h.Row1PrevName}}</span>
+                  </div>
+                </div>
+                <div class="rr-spark" aria-hidden="true">
+                  <svg width="86" height="30" viewBox="0 0 86 30" fill="none">
+                    <line x1="0" y1="12" x2="86" y2="12" stroke="#b33a40" stroke-width="1.2" stroke-dasharray="3 3" opacity="0.7"/>
+                    <path d="M2 22H30V18H56V7H84" stroke="#b33a40" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+                    <circle cx="84" cy="7" r="3" fill="#b33a40"/>
+                  </svg>
+                </div>
+                <div class="rr-nums">
+                  <span class="rr-pair"><span class="rr-old">1.00×</span> → 1.50×</span>
+                  <span class="badge badge-up mono">+50.0%</span>
+                </div>
+              </div>
+
+              <!-- Row 2: Down within threshold -->
+              <div class="ratio-row">
+                <div class="rr-main">
+                  <div class="rr-top">
+                    <span class="rr-group">claude-sonnet</span>
+                    <span class="badge badge-pri mono">Sub2API</span>
+                    <span class="badge">{{$h.Row2CapBadge}}</span>
+                  </div>
+                  <div class="rr-meta">
+                    <span class="rr-host">relay-steady.example</span>
+                    <span class="mono">/api/v1/model-plaza</span>
+                  </div>
+                </div>
+                <div class="rr-spark" aria-hidden="true">
+                  <svg width="86" height="30" viewBox="0 0 86 30" fill="none">
+                    <path d="M2 10H48V21H84" stroke="#188454" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+                    <circle cx="84" cy="21" r="3" fill="#188454"/>
+                  </svg>
+                </div>
+                <div class="rr-nums">
+                  <span class="rr-pair"><span class="rr-old">1.00×</span> → 0.85×</span>
+                  <span class="badge badge-down mono">-15.0%</span>
+                </div>
+              </div>
+
+              <!-- Row 3: Flat -->
+              <div class="ratio-row">
+                <div class="rr-main">
+                  <div class="rr-top">
+                    <span class="rr-group">openai-vip</span>
+                    <span class="badge badge-pri mono">Sub2API</span>
+                    <span class="badge">{{$h.Row3CapBadge}}</span>
+                  </div>
+                  <div class="rr-meta">
+                    <span class="rr-host">api-nova.example</span>
+                    <span>{{$h.Row3CustomPath}}</span>
+                  </div>
+                </div>
+                <div class="rr-spark" aria-hidden="true">
+                  <svg width="86" height="30" viewBox="0 0 86 30" fill="none">
+                    <path d="M2 16H84" stroke="#0088cc" stroke-width="2.2" stroke-linecap="round"/>
+                    <circle cx="84" cy="16" r="3" fill="#0088cc"/>
+                  </svg>
+                </div>
+                <div class="rr-nums">
+                  <span class="rr-pair"><span class="rr-old">0.85×</span> → 0.85×</span>
+                  <span class="badge">{{$h.Row3FlatBadge}}</span>
+                </div>
+              </div>
+
+              <!-- Row 4: newapi missing + rebind -->
+              <div class="ratio-row ratio-row-warn">
+                <div class="rr-main">
+                  <div class="rr-top">
+                    <span class="rr-group">svip-claude</span>
+                    <span class="badge mono">New API</span>
+                    <span class="badge badge-warn">{{$h.Row4MissingBadge}}</span>
+                  </div>
+                  <div class="rr-meta">
+                    <span class="rr-host">relay-beta.example.ai</span>
+                    <span>{{$h.Row4Candidate}}</span>
+                  </div>
+                </div>
+                <div class="rr-spark" aria-hidden="true">
+                  <svg width="86" height="30" viewBox="0 0 86 30" fill="none">
+                    <path d="M2 15H62" stroke="#d98a16" stroke-width="2.2" stroke-linecap="round"/>
+                    <path d="M62 15H84" stroke="#d98a16" stroke-width="2" stroke-dasharray="3 4"/>
+                  </svg>
+                </div>
+                <div class="rr-nums">
+                  <span class="rr-pair">{{$h.Row4RebindAction}}</span>
+                  <span class="badge badge-warn">{{$h.Row4RebindBadge}}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Panel 2: 30-Day Step Curve with Upper Threshold Reference Line -->
+        <div class="preview-panel" role="tabpanel" id="panel-trend" aria-labelledby="tab-trend" hidden="until-found">
+          <div class="preview-panel-body">
+            <div class="chart-head">
+              <div>
+                <div class="rr-top">
+                  <span class="rr-group">claude-max</span>
+                  <span class="badge badge-pri mono">Sub2API</span>
+                  <span class="badge badge-up">{{$h.ChartExceededBadge}}</span>
+                </div>
+                <div class="rr-host">{{$h.ChartSubtitle}}</div>
+              </div>
+              <span class="badge badge-up mono">{{$h.ChartPeriodDelta}}</span>
+            </div>
+
+            <div class="chart-kpis">
+              <div class="kpi-box">
+                <span class="kpi-label">{{$h.KPILatest}}</span>
+                <span class="kpi-val is-up">1.50×</span>
+              </div>
+              <div class="kpi-box">
+                <span class="kpi-label">{{$h.KPICap}}</span>
+                <span class="kpi-val">1.20×</span>
+              </div>
+              <div class="kpi-box">
+                <span class="kpi-label">{{$h.KPIMin}}</span>
+                <span class="kpi-val">0.90×</span>
+              </div>
+              <div class="kpi-box">
+                <span class="kpi-label">{{$h.KPIMax}}</span>
+                <span class="kpi-val">1.50×</span>
+              </div>
+            </div>
+
+            <div class="chart-frame">
+              <svg class="chart-svg" viewBox="0 0 540 212" role="img" aria-label="{{$h.ChartAria}}">
+                <defs>
+                  <linearGradient id="rw-area" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#0088cc" stop-opacity="0.18"/>
+                    <stop offset="100%" stop-color="#0088cc" stop-opacity="0.01"/>
+                  </linearGradient>
+                </defs>
+                <line class="chart-grid-line" x1="62" y1="24" x2="520" y2="24" stroke-width="1"/>
+                <line class="chart-grid-line" x1="62" y1="90" x2="520" y2="90" stroke-width="1"/>
+                <line class="chart-grid-line" x1="62" y1="156" x2="520" y2="156" stroke-width="1"/>
+
+                <text class="chart-axis-text" x="52" y="29" text-anchor="end" font-size="14">1.60×</text>
+                <text class="chart-axis-text" x="52" y="95" text-anchor="end" font-size="14">1.20×</text>
+                <text class="chart-axis-text" x="52" y="161" text-anchor="end" font-size="14">0.80×</text>
+
+                <path d="M62 123 H180 V140 H286 V123 H418 V41 H514 V156 H62 Z" fill="url(#rw-area)"/>
+
+                <line class="chart-threshold-line" x1="62" y1="90" x2="520" y2="90" stroke-width="2" stroke-dasharray="6 5"/>
+                <rect class="chart-threshold-pill" x="68" y="62" width="114" height="24" rx="6"/>
+                <text class="chart-threshold-label" x="125" y="79" text-anchor="middle" font-size="14">{{$h.ChartThresholdTag}}</text>
+
+                <path class="chart-curve-main" d="M62 123 H180 V140 H286 V123 H418 V41 H514" fill="none" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+                <path class="chart-curve-over" d="M418 41 H514" fill="none" stroke-width="3.2" stroke-linecap="round"/>
+
+                <circle class="chart-dot-normal" cx="180" cy="140" r="4" stroke-width="2.4"/>
+                <circle class="chart-dot-normal" cx="286" cy="123" r="4" stroke-width="2.4"/>
+                <circle class="chart-dot-over" cx="418" cy="41" r="4.5"/>
+                <circle class="chart-dot-now" cx="514" cy="41" r="5" stroke-width="2.5"/>
+
+                <text class="chart-axis-text" x="62" y="192" text-anchor="start" font-size="14">11-12</text>
+                <text class="chart-axis-text" x="210" y="192" text-anchor="middle" font-size="14">11-22</text>
+                <text class="chart-axis-text" x="364" y="192" text-anchor="middle" font-size="14">12-02</text>
+                <text class="chart-axis-now" x="518" y="192" text-anchor="end" font-size="14">12-11</text>
+              </svg>
+
+              <div class="chart-legend">
+                <div class="legend-items">
+                  <span class="legend-item"><span class="swatch-line" aria-hidden="true"></span>{{$h.ChartLegendCurve}}</span>
+                  <span class="legend-item"><span class="swatch-dash" aria-hidden="true"></span>{{$h.ChartLegendThreshold}}</span>
+                </div>
+                <span>{{$h.ChartLegendNote}}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Panel 3: Multi-Channel Real Push Bubble Showcase -->
+        <div class="preview-panel" role="tabpanel" id="panel-alert" aria-labelledby="tab-alert" hidden="until-found">
+          <div class="preview-panel-body">
+            <div class="alert-showcase" data-alert-showcase>
+              <div class="alert-ch-tabs" role="tablist" aria-label="{{$h.AlertSwitcherAria}}">
+                {{range $i, $b := $h.AlertBubbles}}
+                <button
+                  type="button"
+                  class="alert-ch-btn"
+                  role="tab"
+                  id="alert-tab-{{$b.ID}}"
+                  data-alert-channel="{{$b.ID}}"
+                  aria-controls="alert-bubble-{{$b.ID}}"
+                  aria-selected="{{if eq $i 0}}true{{else}}false{{end}}"
+                  tabindex="{{if eq $i 0}}0{{else}}-1{{end}}"
+                >
+                  <span class="ch-mark ch-mark--{{$b.ID}}" aria-hidden="true">
+                    {{if eq $b.ID "wecom"}}
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="M21 11.5a8.5 8.5 0 0 1-12.3 7.6L3 21l1.9-5.7a8.5 8.5 0 1 1 16.1-3.8Z"/></svg>
+                    {{else if eq $b.ID "tg"}}
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
+                    {{else}}
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="M12 2 4 7v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V7l-8-5Z"/></svg>
+                    {{end}}
+                  </span>
+                  <span>{{$b.SwitchLabel}}</span>
+                </button>
+                {{end}}
+              </div>
+
+              {{range $i, $b := $h.AlertBubbles}}
+              <article
+                class="alert-client-frame"
+                role="tabpanel"
+                id="alert-bubble-{{$b.ID}}"
+                aria-labelledby="alert-tab-{{$b.ID}}"
+                data-alert-panel="{{$b.ID}}"
+                {{if eq $i 0}}tabindex="0"{{else}}hidden{{end}}
+              >
+                <div class="alert-client-head">
+                  <span class="alert-client-id">
+                    <span class="ch-mark ch-mark--{{$b.ID}}" aria-hidden="true">
+                      {{if eq $b.ID "wecom"}}
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="M21 11.5a8.5 8.5 0 0 1-12.3 7.6L3 21l1.9-5.7a8.5 8.5 0 1 1 16.1-3.8Z"/></svg>
+                      {{else if eq $b.ID "tg"}}
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
+                      {{else}}
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="M12 2 4 7v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V7l-8-5Z"/></svg>
+                      {{end}}
+                    </span>
+                    <span>{{$b.ChannelName}}</span>
+                  </span>
+                  <span class="alert-client-meta">{{$b.ChannelMeta}}</span>
+                </div>
+
+                <div class="client-stage client-stage--{{$b.ID}}">
+                  <div class="bot-sender">
+                    <span class="bot-sender-left">
+                      <span class="bot-avatar" aria-hidden="true">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 14h4l2.5-7 4 10 2.5-5H21"/></svg>
+                      </span>
+                      <span>{{$b.BotName}}</span>
+                    </span>
+                    <span class="badge {{$b.StatusBadgeClass}}">{{$b.StatusBadge}}</span>
+                  </div>
+
+                  <div class="msg-bubble">
+                    <div class="msg-h3{{if $b.TitleClass}} {{$b.TitleClass}}{{end}}">
+                      <span aria-hidden="true">{{$b.Emoji}}</span>
+                      <span>{{$b.Title}}</span>
+                    </div>
+
+                    <div class="msg-quote {{$b.QuoteClass}}">
+                      {{- range $b.Summary -}}
+                        {{- if eq .Kind "code" -}}<span class="msg-code">{{.Text}}</span>
+                        {{- else if eq .Kind "strong" -}}<strong{{if .Tone}} class="{{.Tone}}"{{end}}>{{.Text}}</strong>
+                        {{- else -}}{{.Text}}{{- end -}}
+                      {{- end -}}
+                    </div>
+
+                    <div class="msg-sections">
+                      {{range $b.Sections}}
+                      <div class="msg-section">
+                        <div class="msg-section-title">{{.Heading}}</div>
+                        <ul class="msg-ul">
+                          {{range .Items}}
+                          <li>{{.Label}}{{- range .Spans -}}
+                            {{- if eq .Kind "code" -}}<span class="msg-code">{{.Text}}</span>
+                            {{- else if eq .Kind "strong" -}}<strong{{if .Tone}} class="{{.Tone}}"{{end}}>{{.Text}}</strong>
+                            {{- else -}}{{.Text}}{{- end -}}
+                          {{- end -}}</li>
+                          {{end}}
+                        </ul>
+                      </div>
+                      {{end}}
+                    </div>
+
+                    <div class="msg-quote">{{$b.Tip}}</div>
+
+                    <div class="msg-foot">
+                      <span>{{$b.FootLeft}}</span>
+                      <span class="mono">{{$b.FootRight}}</span>
+                    </div>
+                  </div>
+                </div>
+              </article>
+              {{end}}
+
+              <div class="channel-strip">
+                <div class="channel-strip-list">
+                  <span class="channel-strip-item">{{$h.AlertStripSummary}}</span>
+                </div>
+                <span class="channel-strip-sec">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                  <span>{{$h.AlertStripSecurity}}</span>
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Section: Public Observation Radar (#public-directory) -->
+{{if $h.ShowPublishOption}}
+<section id="public-directory" class="section section-alt" aria-labelledby="public-directory-heading">
+  <div class="container">
+    <div class="section-head section-head-row">
+      <div>
+        <h2 id="public-directory-heading" class="section-h2">{{$h.PublicRadarHeading}}</h2>
+        <p class="section-lead">{{$h.PublicRadarLead}}</p>
+      </div>
+      <div class="hero-actions">
+        <a class="btn btn-sm btn-primary" href="{{.Nav.SitesHref}}">{{$h.PublicRadarCTA}}</a>
+        <a class="btn btn-sm btn-secondary" href="{{if eq .Meta.Lang "en"}}/en/compare/veridrop-vs-ratiowatch{{else}}/compare/veridrop-vs-ratiowatch{{end}}">{{$h.PublicRadarCompareCTA}}</a>
+      </div>
+    </div>
+
+    {{if $h.RadarRows}}
+    <div class="radar-board">
+      <div class="radar-board-head">
+        <div class="radar-board-caption">
+          <span class="radar-board-title">{{$h.PublicRadarBoardTitle}}</span>
+          <span class="radar-board-note">{{$h.PublicRadarBoardNote}}</span>
+        </div>
+        <div class="radar-legend" aria-label="{{$h.PublicRadarLegendAria}}">
+          <span class="radar-legend-item"><span class="dot dot-ok" aria-hidden="true"></span>{{$h.PublicRadarLegendOK}}</span>
+          <span class="radar-legend-item"><span class="dot dot-warn" aria-hidden="true"></span>{{$h.PublicRadarLegendWarn}}</span>
+          <span class="radar-legend-item"><span class="dot dot-empty" aria-hidden="true"></span>{{$h.PublicRadarLegendEmpty}}</span>
+        </div>
+      </div>
+
+      <ul class="radar-list">
+        {{range $row := $h.RadarRows}}
+        <li class="radar-row">
+          <div class="radar-col-site">
+            <a class="radar-site-name mono" href="{{$row.ProfileHref}}">{{$row.Host}}</a>
+            <div class="radar-site-meta">
+              <span class="radar-pill radar-pill-proto">{{$row.ProtocolLabel}}</span>
+              {{if $row.IsPartner}}<span class="radar-pill radar-pill-partner">{{$h.PublicRadarPartner}}</span>{{end}}
+              {{if $row.Verified}}<span class="radar-pill radar-pill-verified">{{$h.PublicRadarVerified}}</span>{{end}}
+            </div>
+          </div>
+
+          <div class="radar-col-ratio">
+            <span class="radar-ratio-range mono">{{$row.RatioRangeText}}</span>
+            <span class="radar-sub">{{$row.GroupCountText}}</span>
+          </div>
+
+          <div class="radar-col-change">
+            <span class="{{$row.ChangeBadgeClass}}">{{$row.ChangeBadgeText}}</span>
+            {{if $row.ChangeSubText}}<span class="radar-sub">{{$row.ChangeSubText}}</span>{{end}}
+          </div>
+
+          <div class="radar-col-time">
+            <span class="radar-days mono">{{$row.ObservedDaysText}}</span>
+            <span class="radar-sub mono">{{$row.LastOKText}}</span>
+          </div>
+
+          <div class="radar-col-dots">
+            <div class="dot-capsule" role="img" aria-label="{{$row.DotsAriaLabel}}">
+              {{range $dot := $row.DailyDots}}<span class="dot dot-{{$dot.Status}}{{if $dot.IsLatest}} dot-latest{{end}}" title="{{$dot.Title}}"></span>{{end}}
+            </div>
+          </div>
+
+          <div class="radar-col-actions">
+            <a class="radar-action-link" href="{{$row.ProfileHref}}">{{$h.PublicRadarViewProfile}}</a>
+            {{if $row.OfficialURL}}<a class="radar-action-ext" href="{{$row.OfficialURL}}" target="_blank" rel="{{$row.OfficialLinkRel}}">{{$h.PublicRadarVisitOfficial}}</a>{{end}}
+          </div>
+        </li>
+        {{end}}
+      </ul>
+    </div>
+    {{else}}
+    <div class="callout">
+      <div>{{$h.PublicRadarEmpty}}</div>
+    </div>
+    {{end}}
+  </div>
+</section>
+{{end}}
+
+<!-- Section: Core Capabilities (#features) -->
+<section id="features" class="section" aria-labelledby="features-heading">
+  <div class="container">
+    <div class="section-head">
+      <h2 id="features-heading" class="section-h2">{{$h.FeaturesHeading}}</h2>
+      <p class="section-lead">{{$h.FeaturesLead}}</p>
+    </div>
+
+    <div class="feature-grid">
+      {{range $h.Features}}
+      <article id="{{.ID}}" class="feature-card">
+        <div class="feature-top">
+          <div class="feature-icon" aria-hidden="true">
+            {{if eq .Icon "protocol"}}
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="18" height="6" rx="2"/><path d="M7 7h.01M7 17h.01"/></svg>
+            {{else if eq .Icon "trend"}}
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18h18"/><path d="M4 15h4v-4h5V7h7"/></svg>
+            {{else if eq .Icon "threshold"}}
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10h18"/><path d="M4 16l5-4 4 3 7-9"/></svg>
+            {{else if eq .Icon "alerts"}}
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+            {{else if eq .Icon "proxy"}}
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18 14 14 0 0 1 0-18"/></svg>
+            {{else}}
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+            {{end}}
+          </div>
+          <h3 class="feature-title">{{.Title}}</h3>
+        </div>
+        <p class="feature-desc">{{.Desc}}</p>
+        <div class="feature-specs">
+          {{range .Specs}}<span class="badge {{.Class}}">{{.Label}}</span>{{end}}
+        </div>
+      </article>
+      {{end}}
+    </div>
+  </div>
+</section>
+
+<!-- Section: 3-Step Workflow (#how-it-works) -->
+<section id="how-it-works" class="section section-alt" aria-labelledby="steps-heading">
+  <div class="container">
+    <div class="section-head">
+      <h2 id="steps-heading" class="section-h2">{{$h.StepsHeading}}</h2>
+      <p class="section-lead">{{$h.StepsLead}}</p>
+    </div>
+
+    <div class="steps-grid">
+      {{range $h.Steps}}
+      <div class="step-card">
+        <span class="step-num">{{.Num}}</span>
+        <h3 class="step-title">{{.Title}}</h3>
+        <p class="step-desc">{{.Desc}}</p>
+      </div>
+      {{end}}
+    </div>
+  </div>
+</section>
+
+<!-- Section: Open-Source Self-Hosting (#self-host) -->
+<section id="self-host" class="section" aria-labelledby="selfhost-heading">
+  <div class="container deploy-grid">
+    <div class="deploy-copy">
+      <h2 id="selfhost-heading" class="section-h2">{{$h.SelfHostHeading}}</h2>
+      <p class="section-lead">{{$h.SelfHostLead}}</p>
+
+      <div class="deploy-modes" role="group" aria-label="{{$h.SelfHostTabsAria}}">
+        {{range $i, $tab := $h.SelfHostTabs}}
+        <button
+          type="button"
+          class="deploy-mode-btn"
+          id="deploy-mode-{{$tab.ID}}"
+          data-deploy-mode="{{$tab.ID}}"
+          aria-controls="deploy-panel-{{$tab.ID}}"
+          aria-pressed="{{if eq $i 0}}true{{else}}false{{end}}"
+        >{{$tab.ModeLabel}}</button>
+        {{end}}
+      </div>
+
+      <ul class="deploy-list">
+        {{range $h.SelfHostBullets}}
+        <li>
+          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4.5 10.5 3.5 3.5 7.5-8"/></svg>
+          <span><strong>{{.Lead}}</strong>{{.Body}}</span>
+        </li>
+        {{end}}
+      </ul>
+
+      <div class="hero-actions">
+        <a class="btn btn-primary" href="{{.Nav.DeployHref}}">{{$h.SelfHostDeployCTA}}</a>
+        <a class="btn btn-secondary" href="{{.Nav.GuideHref}}">{{$h.SelfHostGuideCTA}}</a>
+      </div>
+    </div>
+
+    <div class="code-card" data-tabs>
+      <div class="code-tablist" role="tablist" aria-label="{{$h.SelfHostTabsAria}}">
+        {{range $i, $tab := $h.SelfHostTabs}}
+        <button
+          type="button"
+          class="code-tab"
+          role="tab"
+          id="deploy-tab-{{$tab.ID}}"
+          data-deploy-mode="{{$tab.ID}}"
+          aria-selected="{{if eq $i 0}}true{{else}}false{{end}}"
+          tabindex="{{if eq $i 0}}0{{else}}-1{{end}}"
+        >{{$tab.TabLabel}}</button>
+        {{end}}
+      </div>
+
+      <div class="code-panels">
+        {{range $i, $tab := $h.SelfHostTabs}}
+        <div
+          class="code-panel"
+          role="tabpanel"
+          id="deploy-panel-{{$tab.ID}}"
+          aria-labelledby="deploy-tab-{{$tab.ID}}"
+          {{if eq $i 0}}tabindex="0"{{else}}hidden="until-found"{{end}}
+        >
+          <div class="code-panel-body">
+            <div class="code-header">
+              <span class="code-label">{{$tab.CodeLabel}}</span>
+              <span class="copy-wrap">
+                <button
+                  type="button"
+                  class="copy-btn"
+                  command="--copy"
+                  commandfor="deploy-code-{{$tab.ID}}"
+                  data-copied-label="{{$h.CopiedLabel}}"
+                  data-failed-label="{{$h.CopyFailedLabel}}"
+                  aria-label="{{$tab.CopyAria}}"
+                >
+                  <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="7" y="7" width="10" height="10" rx="2"/>
+                    <path d="M5 13H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v1"/>
+                  </svg>
+                  <span>{{$h.CopyLabel}}</span>
+                </button>
+                <span class="copy-tip" role="status"></span>
+              </span>
+            </div>
+            <pre class="code-pre"><code id="deploy-code-{{$tab.ID}}">{{$tab.Code}}</code></pre>
+            <div class="code-foot">{{$tab.Foot}}</div>
+          </div>
+        </div>
+        {{end}}
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Section: FAQ (#faq, matches FAQPage JSON-LD 1:1) -->
+<section id="faq" class="section section-alt" aria-labelledby="faq-heading">
+  <div class="container">
+    <div class="section-head">
+      <h2 id="faq-heading" class="section-h2">{{$h.FAQHeading}}</h2>
+      <p class="section-lead">{{$h.FAQLead}}</p>
+    </div>
+
+    <div class="faq-list">
+      {{range $i, $q := $h.FAQs}}
+      <details class="faq-item"{{if eq $i 0}} open{{end}}>
+        <summary>{{$q.Question}}</summary>
+        <div class="faq-answer">
+          {{- if $q.LinkHref -}}
+            {{$q.AnswerPrefix}}<a class="inline-ext-link" href="{{$q.LinkHref}}" target="_blank" rel="noopener noreferrer">{{$q.LinkText}}</a>{{$q.AnswerSuffix}}
+          {{- else -}}
+            {{$q.Answer}}
+          {{- end -}}
+        </div>
+      </details>
+      {{end}}
+    </div>
+  </div>
+</section>
+
+<!-- Keyless Preview Result Inspector Modal (Scheme C · Native <dialog>) -->
+<dialog id="quick-result-dialog" class="result-dialog" closedby="closerequest" aria-labelledby="qr-dlg-host">
+  <div class="qr-dlg-wrap">
+    <div class="qr-dlg-head">
+      <div class="qr-dlg-title-group">
+        <span class="live-dot" aria-hidden="true"></span>
+        <h2 id="qr-dlg-host" class="qr-dlg-host mono"></h2>
+        <span id="qr-dlg-proto" class="badge badge-pri mono"></span>
+        <span id="qr-dlg-path" class="qr-dlg-path mono" hidden></span>
+        <span id="qr-dlg-stripped" class="qr-dlg-stripped" hidden></span>
+      </div>
+      <div class="qr-dlg-head-actions">
+        <a id="qr-dlg-visit" class="qr-visit-link" href="#" target="_blank" rel="noopener noreferrer" hidden>
+          <span>{{$h.QuickDlgVisitSite}}</span>
+          <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M6 14 14 6M8 6h6v6"/>
+          </svg>
+        </a>
+        <button type="button" id="qr-dlg-close" class="btn btn-sm btn-secondary">{{$h.QuickDlgClose}}</button>
+      </div>
+    </div>
+
+    <div class="qr-dlg-kpis">
+      <div class="qr-dlg-kpi">
+        <span class="qr-dlg-kpi-label">{{$h.QuickDlgKPIGroups}}</span>
+        <span id="qr-dlg-kpi-count" class="qr-dlg-kpi-val mono">-</span>
+      </div>
+      <div class="qr-dlg-kpi">
+        <span class="qr-dlg-kpi-label">{{$h.QuickDlgKPIMin}}</span>
+        <span id="qr-dlg-kpi-min" class="qr-dlg-kpi-val is-low mono">-</span>
+      </div>
+      <div class="qr-dlg-kpi">
+        <span class="qr-dlg-kpi-label">{{$h.QuickDlgKPIMedian}}</span>
+        <span id="qr-dlg-kpi-median" class="qr-dlg-kpi-val is-mid mono">-</span>
+      </div>
+      <div class="qr-dlg-kpi">
+        <span class="qr-dlg-kpi-label">{{$h.QuickDlgKPIMax}}</span>
+        <span id="qr-dlg-kpi-max" class="qr-dlg-kpi-val is-high mono">-</span>
+      </div>
+    </div>
+
+    <div class="qr-dlg-toolbar">
+      <input
+        id="qr-dlg-search"
+        class="qr-dlg-search"
+        type="search"
+        autocomplete="off"
+        spellcheck="false"
+        aria-label="{{$h.QuickDlgSearchAria}}"
+        placeholder="{{$h.QuickDlgSearchPlaceholder}}"
+      >
+      <div class="qr-sort-pills" role="group" aria-label="{{$h.QuickDlgSortAria}}">
+        <button type="button" class="qr-sort-pill" data-qr-sort="default" aria-pressed="true">{{$h.QuickDlgSortDefault}}</button>
+        <button type="button" class="qr-sort-pill" data-qr-sort="asc" aria-pressed="false">{{$h.QuickDlgSortAsc}}</button>
+        <button type="button" class="qr-sort-pill" data-qr-sort="desc" aria-pressed="false">{{$h.QuickDlgSortDesc}}</button>
+      </div>
+    </div>
+
+    <div class="qr-dlg-body">
+      <div id="qr-dlg-grid" class="qr-dlg-grid"></div>
+    </div>
+
+    <div id="qr-dlg-snap" class="qr-dlg-snap" hidden></div>
+
+    <div class="qr-dlg-foot">
+      <span id="qr-dlg-cta-text"></span>
+      <a id="qr-dlg-cta-link" class="btn btn-sm btn-primary" href="/register"></a>
+    </div>
+  </div>
+</dialog>
+{{end}}

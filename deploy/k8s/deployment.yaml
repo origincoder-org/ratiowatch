@@ -1,0 +1,161 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ratiowatch
+  namespace: ratiowatch
+  labels:
+    app.kubernetes.io/name: ratiowatch
+    app.kubernetes.io/component: server
+spec:
+  # Stateless horizontally scalable replicas; scheduled probes coordinate via per-site Redis locks.
+  # Keep replicas=1 on first boot only if you want a single Pod to run initial AutoMigrate schema creation.
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ratiowatch
+      app.kubernetes.io/component: server
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: ratiowatch
+        app.kubernetes.io/component: server
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+      containers:
+        - name: ratiowatch
+          # Production deployments should pin a release tag (e.g. :v1.0.0) or replace with your own private registry image.
+          image: ghcr.io/origincoder-org/ratiowatch:latest
+          imagePullPolicy: IfNotPresent
+          args:
+            - -f
+            - /app/config.yaml
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          ports:
+            - name: http
+              containerPort: 8800
+              protocol: TCP
+          env:
+            - name: TZ
+              value: "Asia/Shanghai"
+            - name: POSTGRES_HOST
+              value: "postgres"
+            - name: POSTGRES_PORT
+              value: "5432"
+            - name: POSTGRES_USER
+              value: "ratiowatch"
+            - name: POSTGRES_DB
+              value: "ratiowatch"
+            - name: POSTGRES_SSLMODE
+              value: "disable"
+            - name: REDIS_ADDR
+              value: "redis:6379"
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: ratiowatch-secret
+                  key: POSTGRES_PASSWORD
+            - name: RATIOWATCH_SECRET_K1
+              valueFrom:
+                secretKeyRef:
+                  name: ratiowatch-secret
+                  key: RATIOWATCH_SECRET_K1
+            # Optional startup default administrator bootstrap (leave empty to keep first-registered-user-is-admin;
+            # inject RATIOWATCH_ADMIN_PASSWORD through ratiowatch-secret instead of plaintext YAML):
+            - name: RATIOWATCH_ADMIN_EMAIL
+              value: ""
+            - name: RATIOWATCH_ADMIN_NAME
+              value: ""
+            - name: RATIOWATCH_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: ratiowatch-secret
+                  key: RATIOWATCH_ADMIN_PASSWORD
+                  optional: true
+            - name: RATIOWATCH_AUTH_PEPPER
+              valueFrom:
+                secretKeyRef:
+                  name: ratiowatch-secret
+                  key: RATIOWATCH_AUTH_PEPPER
+                  optional: true
+            - name: RATIOWATCH_PROXY_URL
+              valueFrom:
+                secretKeyRef:
+                  name: ratiowatch-secret
+                  key: RATIOWATCH_PROXY_URL
+                  optional: true
+            - name: RATIOWATCH_TURNSTILE_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: ratiowatch-secret
+                  key: RATIOWATCH_TURNSTILE_SECRET_KEY
+                  optional: true
+            # Optional first-boot Seed-if-unset defaults (inserted once when missing in PostgreSQL settings;
+            # never overwrite values saved in /app/admin; more RATIOWATCH_PROBE_* / NOTIFY / PUBLIC_* vars in DEPLOYMENT.md):
+            - name: RATIOWATCH_PUBLIC_URL
+              value: ""
+            - name: RATIOWATCH_MIRROR_URL
+              value: ""
+            - name: RATIOWATCH_REGISTER_ENABLED
+              value: ""
+            - name: RATIOWATCH_AUTH_SESSION_TTL_SECONDS
+              value: ""
+            - name: RATIOWATCH_TURNSTILE_ENABLED
+              value: ""
+            - name: RATIOWATCH_TURNSTILE_SITE_KEY
+              value: ""
+            - name: RATIOWATCH_TURNSTILE_USE_PROXY
+              value: ""
+            - name: RATIOWATCH_PROXY_ENABLED
+              value: ""
+            - name: RATIOWATCH_PROXY_FOR_PROBE
+              value: ""
+            - name: RATIOWATCH_PROXY_FOR_TELEGRAM
+              value: ""
+            - name: RATIOWATCH_PROXY_FOR_ALL_NOTIFY
+              value: ""
+          volumeMounts:
+            - name: config
+              mountPath: /app/config.yaml
+              subPath: config.yaml
+              readOnly: true
+          startupProbe:
+            httpGet:
+              path: /api/health
+              port: 8800
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 18
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: 8800
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: 8800
+            initialDelaySeconds: 15
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+      volumes:
+        - name: config
+          configMap:
+            name: ratiowatch-config

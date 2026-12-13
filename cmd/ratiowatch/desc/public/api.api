@@ -1,0 +1,137 @@
+syntax = "v1"
+
+import "../sites/api.api"
+
+type (
+	// 公开观察站摘要项
+	PublicSiteItem {
+		Host              string `json:"host"`                // 规范化站点域名
+		Protocol          string `json:"protocol"`            // 站点协议（sub2api / newapi）
+		RatioPath         string `json:"ratio_path"`          // 公开倍率接口路径
+		Status            string `json:"status"`              // 公开观测状态（active / unreachable）
+		VerifiedBadge     string `json:"verified_badge"`      // 透明徽章（none / official_verified / community_sponsor）
+		OfficialUrl       string `json:"official_url"`        // 脱敏官网链接（仅已授予徽章且配置时非空）
+		ObservedDays      int    `json:"observed_days"`       // 累计公开观测天数
+		GroupCount        int    `json:"group_count"`         // 当前分组总数
+		MinRatioMicros    int64  `json:"min_ratio_micros"`    // 当前最低微倍率（1.00× = 1_000_000）
+		MedianRatioMicros int64  `json:"median_ratio_micros"` // 当前中位微倍率（整数中位）
+		MaxRatioMicros    int64  `json:"max_ratio_micros"`    // 当前最高微倍率
+		Changes30d        int    `json:"changes_30d"`         // 近 30 天调价次数
+		MaxHikeBps30d     int64  `json:"max_hike_bps_30d"`    // 近 30 天最大单次涨幅（万分比 bps）
+		RenameCount30d    int    `json:"rename_count_30d"`    // 近 30 天分组改名次数
+		RemoveCount30d    int    `json:"remove_count_30d"`    // 近 30 天分组下架次数
+		Indexable         bool   `json:"indexable"`           // 是否满足索引守卫条件
+		LastOkAt          int64  `json:"last_ok_at"`          // 最近一次成功采样时间（Unix 秒）
+		LastProbeAt       int64  `json:"last_probe_at"`       // 最近一次探测时间（Unix 秒）
+	}
+
+	// 单条公开客观变化事件
+	PublicChangeEventItem {
+		Kind         string `json:"kind"`          // 事件类型（ratio_hike / ratio_drop / group_renamed / group_removed / group_added）
+		BizDate      string `json:"biz_date"`      // 北京时间业务日 YYYY-MM-DD
+		GroupKey     string `json:"group_key"`     // 分组绑定键
+		GroupName    string `json:"group_name"`    // 分组名称
+		BeforeName   string `json:"before_name"`   // 改名前名称
+		AfterName    string `json:"after_name"`    // 改名后名称
+		BeforeMicros int64  `json:"before_micros"` // 变动前微倍率
+		AfterMicros  int64  `json:"after_micros"`  // 变动后微倍率
+		DeltaBps     int64  `json:"delta_bps"`     // 涨跌幅万分比 bps
+	}
+
+	// 单站日级透明度曲线节点
+	PublicDailyPoint {
+		BizDate           string                  `json:"biz_date"`            // 北京时间业务日 YYYY-MM-DD
+		GroupCount        int                     `json:"group_count"`         // 当日分组数量
+		MinRatioMicros    int64                   `json:"min_ratio_micros"`    // 当日最低微倍率
+		MedianRatioMicros int64                   `json:"median_ratio_micros"` // 当日中位微倍率
+		MaxRatioMicros    int64                   `json:"max_ratio_micros"`    // 当日最高微倍率
+		ChangeCount       int                     `json:"change_count"`        // 当日调价事件数
+		MaxHikeBps        int64                   `json:"max_hike_bps"`        // 当日最大涨幅万分比
+		SampledAt         int64                   `json:"sampled_at"`          // 当日最近采样时间（Unix 秒）
+		Events            []PublicChangeEventItem `json:"events"`              // 当日客观变化事件列表
+	}
+
+	// 公开观察榜筛选分页请求
+	ListPublicSitesReq {
+		Protocol string `form:"protocol,optional" validate:"max=32"`      // 协议筛选（all / sub2api / newapi）
+		Tag      string `form:"tag,optional" validate:"max=32"`           // 标签筛选（all / zero_hike_30d / changed_7d / official_verified）
+		Sort     string `form:"sort,optional" validate:"max=32"`          // 排序方式（recent / observed_days / changes / median_asc）
+		Q        string `form:"q,optional" validate:"max=128"`            // 域名关键词搜索
+		Page     int    `form:"page,default=1" validate:"min=1"`          // 页码（默认 1）
+		Size     int    `form:"size,default=20" validate:"min=1,max=100"` // 每页条数（默认 20，最大 100）
+	}
+
+	// 公开观察榜分页响应
+	ListPublicSitesResp {
+		Total int64            `json:"total"` // 符合条件的总站点数
+		Page  int              `json:"page"`  // 当前页码
+		Size  int              `json:"size"`  // 每页条数
+		Items []PublicSiteItem `json:"items"` // 当前页站点摘要列表
+	}
+
+	// 单站透明度档案请求
+	GetPublicSiteReq {
+		Host string `path:"host"` // 规范化站点域名
+	}
+
+	// 单站透明度档案响应
+	PublicSiteDetailResp {
+		Site         PublicSiteItem          `json:"site"`          // 公开站摘要与 30 天指标
+		LatestGroups []PreviewGroupItem      `json:"latest_groups"` // 当前全部分组微倍率明细
+		DailyPoints  []PublicDailyPoint      `json:"daily_points"`  // 近 30 天日级透明度曲线节点
+		RecentEvents []PublicChangeEventItem `json:"recent_events"` // 近 30 天客观变更事件时间线
+	}
+
+	// 单站公开复测请求
+	RecheckPublicSiteReq {
+		Host string `path:"host"` // 规范化站点域名
+	}
+
+	// 单站公开复测响应
+	RecheckPublicSiteResp {
+		Site            PublicSiteItem          `json:"site"`             // 刷新后的公开站摘要
+		LatestGroups    []PreviewGroupItem      `json:"latest_groups"`    // 刷新后的全部分组微倍率
+		DailyPoints     []PublicDailyPoint      `json:"daily_points"`     // 刷新后的近 30 天曲线节点
+		RecentEvents    []PublicChangeEventItem `json:"recent_events"`    // 刷新后的近 30 天变更事件
+		CooldownSeconds int64                   `json:"cooldown_seconds"` // 本站复测冷却总秒数
+		ProbedAt        int64                   `json:"probed_at"`        // 本次复测采样时间（Unix 秒）
+	}
+
+	// 单次免 Key 查价快照请求
+	GetPublicSnapshotReq {
+		Id string `path:"id"` // 8 位 Base62 快照短码
+	}
+
+	// 单次免 Key 查价快照响应
+	PublicSnapshotResp {
+		ShortId        string             `json:"short_id"`         // 8 位 Base62 公开短码
+		Host           string             `json:"host"`             // 规范化站点域名
+		Protocol       string             `json:"protocol"`         // 站点协议（sub2api / newapi）
+		RatioPath      string             `json:"ratio_path"`       // 采样接口路径
+		GroupCount     int                `json:"group_count"`      // 分组总数
+		MinRatioMicros int64              `json:"min_ratio_micros"` // 最低微倍率
+		MaxRatioMicros int64              `json:"max_ratio_micros"` // 最高微倍率
+		Groups         []PreviewGroupItem `json:"groups"`           // 快照全部分组明细
+		Status         string             `json:"status"`           // 快照状态（success / failed）
+		Indexable      bool               `json:"indexable"`        // 是否允许搜索引擎索引
+		ProbedAt       int64              `json:"probed_at"`        // 采样时间（Unix 秒）
+		CreatedAt      int64              `json:"created_at"`       // 创建时间（Unix 秒）
+	}
+
+	// 提交异议/下架/官方自证申诉请求
+	SubmitPublicAppealReq {
+		Host       string `json:"host" validate:"required,max=255"`                                                   // 申诉涉及域名
+		AppealType string `json:"appeal_type" validate:"required,oneof=data_dispute takedown_request official_claim"` // 申诉类型
+		Reason     string `json:"reason" validate:"required,max=2000"`                                                // 申诉详细说明
+		Contact    string `json:"contact" validate:"required,max=255"`                                                // 联系邮箱或方式
+	}
+
+	// 提交申诉成功响应
+	SubmitPublicAppealResp {
+		Id         string `json:"id"`          // 申诉单 ID
+		Host       string `json:"host"`        // 规范化域名
+		AppealType string `json:"appeal_type"` // 申诉类型
+		Status     string `json:"status"`      // 当前处理状态（pending）
+		CreatedAt  int64  `json:"created_at"`  // 提交时间（Unix 秒）
+	}
+)

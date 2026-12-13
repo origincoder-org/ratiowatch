@@ -1,0 +1,92 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-ratiowatch}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-ratiowatch}
+      TZ: Asia/Shanghai
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER:-ratiowatch}\" -d \"$${POSTGRES_DB:-ratiowatch}\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  redis:
+    image: redis:8-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  ratiowatch:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "${RATIOWATCH_PORT:-8800}:8800"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      TZ: Asia/Shanghai
+      POSTGRES_USER: ${POSTGRES_USER:-ratiowatch}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-ratiowatch}
+      RATIOWATCH_SECRET_K1: ${RATIOWATCH_SECRET_K1:?RATIOWATCH_SECRET_K1 is required in .env}
+      # Optional startup default administrator bootstrap (leave empty to keep first-registered-user-is-admin):
+      RATIOWATCH_ADMIN_EMAIL: ${RATIOWATCH_ADMIN_EMAIL:-}
+      RATIOWATCH_ADMIN_PASSWORD: ${RATIOWATCH_ADMIN_PASSWORD:-}
+      RATIOWATCH_ADMIN_NAME: ${RATIOWATCH_ADMIN_NAME:-}
+      # Optional first-boot Seed-if-unset defaults (never overwrite values saved in /app/admin):
+      RATIOWATCH_PUBLIC_URL: ${RATIOWATCH_PUBLIC_URL:-}
+      RATIOWATCH_MIRROR_URL: ${RATIOWATCH_MIRROR_URL:-}
+      RATIOWATCH_REGISTER_ENABLED: ${RATIOWATCH_REGISTER_ENABLED:-}
+      RATIOWATCH_AUTH_SESSION_TTL_SECONDS: ${RATIOWATCH_AUTH_SESSION_TTL_SECONDS:-}
+      RATIOWATCH_AUTH_PEPPER: ${RATIOWATCH_AUTH_PEPPER:-}
+      RATIOWATCH_TURNSTILE_ENABLED: ${RATIOWATCH_TURNSTILE_ENABLED:-}
+      RATIOWATCH_TURNSTILE_SITE_KEY: ${RATIOWATCH_TURNSTILE_SITE_KEY:-}
+      RATIOWATCH_TURNSTILE_SECRET_KEY: ${RATIOWATCH_TURNSTILE_SECRET_KEY:-}
+      RATIOWATCH_TURNSTILE_USE_PROXY: ${RATIOWATCH_TURNSTILE_USE_PROXY:-}
+      RATIOWATCH_PROBE_ENABLED: ${RATIOWATCH_PROBE_ENABLED:-}
+      RATIOWATCH_PROBE_INTERVAL_SECONDS: ${RATIOWATCH_PROBE_INTERVAL_SECONDS:-}
+      RATIOWATCH_PROBE_TIMEOUT_SECONDS: ${RATIOWATCH_PROBE_TIMEOUT_SECONDS:-}
+      RATIOWATCH_PROBE_MAX_FAIL_STREAK: ${RATIOWATCH_PROBE_MAX_FAIL_STREAK:-}
+      RATIOWATCH_NOTIFY_ENABLED: ${RATIOWATCH_NOTIFY_ENABLED:-}
+      RATIOWATCH_PROXY_ENABLED: ${RATIOWATCH_PROXY_ENABLED:-}
+      RATIOWATCH_PROXY_URL: ${RATIOWATCH_PROXY_URL:-}
+      RATIOWATCH_PROXY_FOR_PROBE: ${RATIOWATCH_PROXY_FOR_PROBE:-}
+      RATIOWATCH_PROXY_FOR_TELEGRAM: ${RATIOWATCH_PROXY_FOR_TELEGRAM:-}
+      RATIOWATCH_PROXY_FOR_ALL_NOTIFY: ${RATIOWATCH_PROXY_FOR_ALL_NOTIFY:-}
+      RATIOWATCH_PUBLIC_ENABLED: ${RATIOWATCH_PUBLIC_ENABLED:-}
+      RATIOWATCH_PUBLIC_DEFAULT_PUBLISH_SNAPSHOT: ${RATIOWATCH_PUBLIC_DEFAULT_PUBLISH_SNAPSHOT:-}
+      RATIOWATCH_PUBLIC_PROBE_INTERVAL_SECONDS: ${RATIOWATCH_PUBLIC_PROBE_INTERVAL_SECONDS:-}
+      RATIOWATCH_PUBLIC_RECHECK_COOLDOWN_SECONDS: ${RATIOWATCH_PUBLIC_RECHECK_COOLDOWN_SECONDS:-}
+      RATIOWATCH_PUBLIC_SNAPSHOT_RATE_LIMIT_PER_MIN: ${RATIOWATCH_PUBLIC_SNAPSHOT_RATE_LIMIT_PER_MIN:-}
+      RATIOWATCH_PUBLIC_INDEX_MIN_DAYS: ${RATIOWATCH_PUBLIC_INDEX_MIN_DAYS:-}
+    volumes:
+      - ./deploy/config.docker.yaml:/app/config.yaml:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8800/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+volumes:
+  pg_data:
+  redis_data:

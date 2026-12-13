@@ -1,0 +1,118 @@
+{{define "content"}}
+{{$s := .Snapshot}}
+<section class="doc-hero" aria-labelledby="snap-heading">
+  <div class="container">
+    <nav class="breadcrumb" aria-label="{{$s.BreadcrumbAria}}">
+      <a href="{{.Nav.HomeHref}}">{{$s.BreadcrumbHome}}</a>
+      <span aria-hidden="true">/</span>
+      <a href="{{.Nav.SitesHref}}">{{$s.BreadcrumbSnap}}</a>
+      <span aria-hidden="true">/</span>
+      <span aria-current="page" class="mono">{{$s.ShortID}}</span>
+    </nav>
+
+    <div class="doc-hero-top">
+      <div>
+        <h1 id="snap-heading" class="doc-hero-h1">{{$s.H1Prefix}}<span class="mono">{{$s.Host}}</span></h1>
+        <p class="doc-capsule">{{$s.AnswerCapsule}}</p>
+        <div class="doc-hero-meta">
+          <span class="badge badge-pri mono">{{$s.ShortLinkBadge}}</span>
+          <span class="badge mono">{{$s.ProtocolLabel}}</span>
+          <span class="{{$s.StatusBadgeClass}}">{{$s.StatusBadge}}</span>
+          <span class="badge mono">{{$s.OGPathBadge}}</span>
+        </div>
+      </div>
+
+      <div class="doc-hero-actions">
+        <button type="button" class="btn btn-soft" data-copy-text="{{$s.CanonicalURL}}">{{$s.CopyLinkLabel}}</button>
+        <button type="button" class="btn btn-primary" data-export-share-card data-share-payload="{{$s.ExportJSON}}">{{$s.ExportCardLabel}}</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="container profile-stack">
+    <div class="geo-card og-stage">
+      <div class="section-head section-head-row geo-head-compact">
+        <div>
+          <h2 class="geo-section-h2">{{$s.CardStageHeading}}</h2>
+          <p class="geo-section-sub">{{$s.CardStageSub}}</p>
+        </div>
+        <button type="button" class="btn btn-sm btn-primary" data-export-share-card data-share-payload="{{$s.ExportJSON}}">{{$s.CardDownloadLabel}}</button>
+      </div>
+
+      <div class="og-card-preview" aria-label="1200x630 Share Card Preview">
+        <div class="og-top">
+          <div class="og-brand">
+            <span class="brand-mark og-brand-mark" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 14h4l2.5-7 4 10 2.5-5H21"/>
+              </svg>
+            </span>
+            <span>{{$s.CardBrandText}}</span>
+          </div>
+          <span class="og-stamp">{{$s.CardStampText}}</span>
+        </div>
+
+        <div class="og-main">
+          <div class="og-host-line">
+            <span class="og-host">{{$s.Host}}</span>
+            <span class="og-time">{{$s.ProbedAtCST}} · {{$s.ProtocolLabel}}</span>
+          </div>
+
+          <div class="og-grid">
+            {{range $card := $s.PreviewCards}}
+            <div class="og-metric">
+              <span class="og-metric-name">{{$card.Name}}</span>
+              <span class="og-metric-val {{$card.ValClass}}">{{$card.RatioStr}}</span>
+            </div>
+            {{end}}
+          </div>
+        </div>
+
+        <div class="og-foot">
+          <span>{{$s.CardFootSummary}}</span>
+          <span class="og-url">{{$s.ShortDisplayURL}}</span>
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <h2 class="geo-section-h2 geo-head-compact">{{$s.TableHeading}}</h2>
+      <div class="rt-wrapper" tabindex="0" role="region" aria-label="{{$s.TableAria}}">
+        <table class="rt-table">
+          <thead>
+            <tr>
+              <th scope="col">{{$s.ColGroupName}}</th>
+              <th scope="col">{{$s.ColGroupKey}}</th>
+              <th scope="col">{{$s.ColMicros}}</th>
+              <th scope="col">{{$s.ColDisplayRatio}}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {{range $g := $s.Groups}}
+            <tr>
+              <th scope="row" class="mono">{{$g.Name}}</th>
+              <td data-label="{{$s.ColGroupKey}}" class="mono">{{$g.GroupKey}}</td>
+              <td data-label="{{$s.ColMicros}}" class="mono">{{$g.RatioMicros}}</td>
+              <td data-label="{{$s.ColDisplayRatio}}" class="mono geo-ratio-val {{$g.ValClass}}">{{$g.RatioStr}}</td>
+            </tr>
+            {{end}}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="geo-cta-banner">
+      <div>
+        <h3 class="geo-cta-title">{{$s.CTATitle}}</h3>
+        <p class="geo-cta-sub">{{$s.CTASub}}</p>
+      </div>
+      <div class="doc-hero-actions">
+        <a class="btn btn-secondary" href="{{$s.ProfileHref}}">{{$s.ProfileBtnLabel}}</a>
+        <a class="btn btn-primary" href="{{$s.WatchHref}}" data-auth-trigger="register">{{$s.WatchBtnLabel}}</a>
+      </div>
+    </div>
+  </div>
+</section>
+{{end}}

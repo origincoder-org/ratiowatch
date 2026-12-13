@@ -1,0 +1,180 @@
+{{define "content"}}
+{{$p := .Profile}}
+<section class="doc-hero" aria-labelledby="profile-heading">
+  <div class="container">
+    <nav class="breadcrumb" aria-label="{{$p.BreadcrumbAria}}">
+      <a href="{{.Nav.HomeHref}}">{{$p.BreadcrumbHome}}</a>
+      <span aria-hidden="true">/</span>
+      <a href="{{$p.SitesHref}}">{{$p.BreadcrumbSites}}</a>
+      <span aria-hidden="true">/</span>
+      <span aria-current="page" class="mono">{{$p.Host}}</span>
+    </nav>
+
+    <div class="doc-hero-top">
+      <div>
+        <h1 id="profile-heading" class="doc-hero-h1">{{$p.H1}}</h1>
+        <p class="doc-capsule">{{$p.AnswerCapsule}}</p>
+        <div class="doc-hero-meta">
+          <span class="badge badge-pri mono">{{$p.ProtocolLabel}}</span>
+          {{if $p.BadgeLabel}}<span class="{{$p.BadgeClass}}">{{$p.BadgeLabel}}</span>{{end}}
+          <span class="{{$p.IndexStatusClass}}">{{$p.IndexStatusBadge}}</span>
+          <span class="badge">{{$p.KeylessBadge}}</span>
+          <span class="badge mono">{{$p.UpdatedBadge}}</span>
+          {{if $p.OfficialURL}}<a class="badge badge-pri" href="{{$p.OfficialURL}}" target="_blank" rel="{{$p.OfficialLinkRel}}">{{$p.Host}} ↗</a>{{end}}
+        </div>
+      </div>
+
+      <div class="doc-hero-actions">
+        <button type="button" class="btn btn-secondary" data-public-recheck="{{$p.Host}}">{{$p.RecheckBtnLabel}}</button>
+        <button type="button" class="btn btn-soft" data-export-share-card data-share-payload="{{$p.ExportJSON}}">{{$p.ExportBtnLabel}}</button>
+        <a class="btn btn-primary" href="{{$p.WatchHref}}" data-auth-trigger="register">{{$p.WatchBtnLabel}}</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="container profile-stack">
+    <div class="geo-kpis">
+      <div class="kpi-box">
+        <span class="kpi-label">{{$p.KPIGroupsLabel}}</span>
+        <span class="kpi-val">{{$p.KPIGroupsVal}}</span>
+        <span class="kpi-sub">{{$p.KPIGroupsSub}}</span>
+      </div>
+      <div class="kpi-box">
+        <span class="kpi-label">{{$p.KPIRangeLabel}}</span>
+        <span class="kpi-val">{{$p.KPIRangeVal}}</span>
+        <span class="kpi-sub">{{$p.KPIRangeSub}}</span>
+      </div>
+      <div class="kpi-box">
+        <span class="kpi-label">{{$p.KPIObservedLabel}}</span>
+        <span class="kpi-val is-ok">{{$p.KPIObservedVal}}</span>
+        <span class="kpi-sub">{{$p.KPIObservedSub}}</span>
+      </div>
+      <div class="kpi-box">
+        <span class="kpi-label">{{$p.KPIChangesLabel}}</span>
+        <span class="kpi-val {{$p.KPIChangesClass}}">{{$p.KPIChangesVal}}</span>
+        <span class="kpi-sub">{{$p.KPIChangesSub}}</span>
+      </div>
+    </div>
+
+    <div>
+      <div class="section-head section-head-row geo-head-compact">
+        <div>
+          <h2 class="geo-section-h2">{{$p.GroupsHeading}}</h2>
+          <p class="geo-section-sub">{{$p.GroupsSub}}</p>
+        </div>
+        {{if $p.LatestSnapshotHref}}
+        <a class="btn btn-sm btn-secondary mono" href="{{$p.LatestSnapshotHref}}">{{$p.LatestSnapshotText}}</a>
+        {{end}}
+      </div>
+
+      <div class="rt-wrapper" tabindex="0" role="region" aria-label="{{$p.TableAria}}">
+        <table class="rt-table">
+          <thead>
+            <tr>
+              <th scope="col">{{$p.ColGroupName}}</th>
+              <th scope="col">{{$p.ColCurrentRatio}}</th>
+              <th scope="col">{{$p.ColDelta}}</th>
+              <th scope="col">{{$p.ColRange30d}}</th>
+              <th scope="col">{{$p.ColStatus}}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {{range $g := $p.Groups}}
+            <tr>
+              <th scope="row">
+                <span class="mono">{{$g.Name}}</span>
+                {{if $g.PreviousName}}<span class="badge geo-prev-badge">{{$p.PrevNamePrefix}}{{$g.PreviousName}}</span>{{end}}
+              </th>
+              <td data-label="{{$p.ColCurrentRatio}}" class="mono geo-ratio-val {{$g.ValClass}}">{{$g.RatioStr}}</td>
+              <td data-label="{{$p.ColDelta}}"><span class="{{$g.DeltaBadgeCls}} mono">{{$g.DeltaText}}</span></td>
+              <td data-label="{{$p.ColRange30d}}" class="mono">{{$g.Range30dText}}</td>
+              <td data-label="{{$p.ColStatus}}"><span class="{{$g.StatusClass}}">{{$g.StatusLabel}}</span></td>
+            </tr>
+            {{end}}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="geo-card">
+      <div class="section-head section-head-row geo-head-compact">
+        <div>
+          <h2 class="geo-section-h2">{{$p.ChartHeading}}</h2>
+          <p class="geo-section-sub">{{$p.ChartSub}}</p>
+        </div>
+        {{if $p.Chart.HasData}}<span class="badge badge-pri mono">{{$p.Chart.RangeLabel}}</span>{{end}}
+      </div>
+
+      {{if $p.Chart.HasData}}
+      <div class="chart-frame">
+        <svg class="chart-svg" viewBox="0 0 780 226" role="img" aria-label="{{$p.Chart.AriaLabel}}">
+          <defs>
+            <linearGradient id="prof-area" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#0088cc" stop-opacity="0.16"/>
+              <stop offset="100%" stop-color="#0088cc" stop-opacity="0.01"/>
+            </linearGradient>
+          </defs>
+          <line class="chart-grid-line" x1="72" y1="28" x2="754" y2="28" stroke-width="1"/>
+          <line class="chart-grid-line" x1="72" y1="98" x2="754" y2="98" stroke-width="1"/>
+          <line class="chart-grid-line" x1="72" y1="168" x2="754" y2="168" stroke-width="1"/>
+
+          <text class="chart-axis-text" x="62" y="33" text-anchor="end" font-size="14">{{$p.Chart.YTopLabel}}</text>
+          <text class="chart-axis-text" x="62" y="103" text-anchor="end" font-size="14">{{$p.Chart.YMidLabel}}</text>
+          <text class="chart-axis-text" x="62" y="173" text-anchor="end" font-size="14">{{$p.Chart.YBotLabel}}</text>
+
+          <path d="{{$p.Chart.AreaPath}}" fill="url(#prof-area)"/>
+          <path class="chart-curve-main" d="{{$p.Chart.LinePath}}" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+
+          {{range $pt := $p.Chart.Points}}
+          <circle class="{{if $pt.IsLast}}chart-dot-now{{else if $pt.IsHigh}}chart-dot-over{{else}}chart-dot-normal{{end}}" cx="{{$pt.X}}" cy="{{$pt.Y}}" r="{{if $pt.IsLast}}5{{else}}4{{end}}" stroke-width="2.4"/>
+          {{end}}
+
+          {{range $xl := $p.Chart.XLabels}}
+          <text class="{{if $xl.IsNow}}chart-axis-now{{else}}chart-axis-text{{end}}" x="{{$xl.X}}" y="206" text-anchor="{{$xl.Anchor}}" font-size="14">{{$xl.Text}}</text>
+          {{end}}
+        </svg>
+
+        <div class="chart-legend">
+          <div class="legend-items">
+            <span class="legend-item"><span class="swatch-line" aria-hidden="true"></span>{{$p.ChartLegendCurve}}</span>
+          </div>
+          <span class="mono">{{$p.ChartLegendCutover}}</span>
+        </div>
+      </div>
+      {{else}}
+      <div class="callout">
+        <div>{{$p.ChartEmptyText}}</div>
+      </div>
+      {{end}}
+    </div>
+
+    <div class="geo-card">
+      <h2 class="geo-section-h2 geo-head-compact">{{$p.EventsHeading}}</h2>
+      {{if $p.Events}}
+      <ul class="timeline">
+        {{range $ev := $p.Events}}
+        <li class="timeline-item">
+          <span class="timeline-time">{{$ev.TimeCST}}</span>
+          <div class="timeline-desc">
+            <strong>{{$ev.Title}} · <span class="mono">{{$ev.GroupLabel}}</span></strong>
+            <span>{{$ev.Detail}}</span>
+          </div>
+          <span class="{{$ev.BadgeClass}} mono">{{$ev.BadgeText}}</span>
+        </li>
+        {{end}}
+      </ul>
+      {{else}}
+      <p class="geo-section-sub">{{$p.EventsEmptyText}}</p>
+      {{end}}
+    </div>
+
+    <div class="callout callout-warn">
+      <div>
+        <strong>{{$p.AppealTitle}}</strong>{{$p.AppealBodyPrefix}}<button type="button" class="inline-action-btn" data-open-appeal="{{$p.Host}}">{{$p.AppealBtnText}}</button>{{$p.AppealBodySuffix}}
+      </div>
+    </div>
+  </div>
+</section>
+{{end}}

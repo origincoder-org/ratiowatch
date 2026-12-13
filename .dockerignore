@@ -1,0 +1,13 @@
+.git
+bin/
+cmd/ratiowatch/web/node_modules
+cmd/ratiowatch/web/dist
+.env
+.env.*
+!.env.example
+cmd/*/etc/*.yaml
+!cmd/*/etc/config.example.yaml
+logs/
+*.log
+.DS_Store
+tmp/

@@ -1,0 +1,61 @@
+[invalid]
+default = "请求参数错误"
+field_invalid = "{{if .Field}}请求参数错误：{{.Field}}{{else}}请求参数错误{{end}}"
+field_too_long = "{{.Field}} 太长，最多 {{.Max}} 个字符"
+reason_required = "请填写原因"
+site_protocol = "不支持的站点协议，仅支持 sub2api 或 newapi"
+site_path = "自定义倍率路径不合法，须以 / 开头且不能包含非法字符"
+site_host_blocked = "目标域名不合法或命中安全拦截，请填写公网可访问域名"
+channel_config = "报警渠道配置不完整或格式不正确"
+rebind_invalid = "分组改绑无效，请确认源分组已消失且目标分组可用"
+proxy_mode = "代理模式不合法，仅支持 auto、proxy 或 direct"
+proxy_not_configured = "全局出站代理未启用或未配置，无法为该站点强制使用代理"
+threshold_invalid = "倍率上限阈值不合法，须大于 0 且不超过 10000×"
+captcha_required = "请先完成人机验证后再提交"
+captcha_failed = "人机验证未通过或已过期，请刷新验证后重试"
+
+[unauthorized]
+default = "登录已失效，请重新登录"
+invalid_credentials = "邮箱或密码不正确"
+
+[forbidden]
+default = "没有权限执行该操作"
+account_disabled = "账号已被停用，请联系管理员"
+register_disabled = "当前已关闭新用户注册"
+public_feature_disabled = "公开观察档案功能当前已关闭"
+
+[notfound]
+default = "资源不存在"
+site = "关注站点不存在或已删除"
+channel = "报警渠道不存在或已删除"
+group = "关注分组不存在"
+public_site = "公开观察站不存在"
+public_snapshot = "查价快照不存在"
+public_report = "月度观察报告不存在或尚未发布"
+public_appeal = "异议申诉单不存在"
+
+[conflict]
+default = "数据已变化，请刷新后重试"
+site_already_followed = "该站点与倍率路径已在关注列表中"
+channel_name_conflict = "同类型下已存在同名报警渠道"
+email_already_exists = "该邮箱已被注册，请直接登录"
+
+[gone]
+public_site_blocked = "该站点公开档案已应申诉下架"
+
+[payload_too_large]
+default = "请求内容太大，请删减后重试"
+
+[too_many_requests]
+default = "请求过于频繁，稍后重试"
+public_recheck_cooldown = "{{if .RetryAfter}}该站点复测冷却中，请 {{.RetryAfter}} 秒后再试{{else}}该站点复测冷却中，请稍后再试{{end}}"
+
+[internal]
+default = "服务繁忙，请稍后再试"
+
+[not_implemented]
+default = "该功能尚未实现"
+
+[bad_gateway]
+probe_failed = "上游站点倍率接口请求失败或返回格式无法解析"
+channel_test_failed = "报警渠道测试消息推送失败，请检查配置后重试"

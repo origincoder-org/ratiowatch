@@ -1,0 +1,33 @@
+# Dependencies (依赖)
+node_modules
+.pnpm-store
+
+# Build output; dist/.gitkeep stays so go:embed compiles without a build (构建产物；保留 dist/.gitkeep，未构建时 go:embed 也能编译)
+dist/*
+!dist/.gitkeep
+*.tsbuildinfo
+.vite
+vite.config.*.timestamp-*
+
+# Tool caches and test reports (工具缓存与测试报告)
+.eslintcache
+coverage
+test-results
+playwright-report
+blob-report
+playwright/.cache
+playwright/.auth
+
+# Local env and logs (本地环境变量与日志)
+.env
+.env.*
+!.env.example
+*.local
+*.log
+
+# Editor and OS files (编辑器与系统文件)
+.idea
+.vscode/*
+!.vscode/extensions.json
+*.sw?
+.DS_Store
