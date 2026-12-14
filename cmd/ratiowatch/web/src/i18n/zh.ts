@@ -472,6 +472,7 @@ const zh = {
       retry: '重新加载',
       emptyTitle: '暂无符合条件的告警记录',
       emptyDesc: '倍率变动、超上限、分组异常或站点采集失败触发后会自动归档于此。',
+      zeroToNonZero: '▲ 0× → 非0×',
       thresholdBadge: '上限 {limit}',
       missingBaseline: '基线倍率 {ratio} · 上游未返回该分组',
       siteErrorNote: '连续探测失败触发站点采集异常告警',

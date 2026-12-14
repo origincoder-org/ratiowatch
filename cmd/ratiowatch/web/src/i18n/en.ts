@@ -498,6 +498,7 @@ const en: Messages = {
       emptyTitle: 'No alert events match these filters',
       emptyDesc:
         'Triggered ratio shifts, cap breaches, missing groups, and site errors will be archived here.',
+      zeroToNonZero: '▲ 0× → non-0×',
       thresholdBadge: 'Cap {limit}',
       missingBaseline: 'Baseline {ratio} · not returned upstream',
       siteErrorNote: 'Consecutive probe failures triggered a site error alert',

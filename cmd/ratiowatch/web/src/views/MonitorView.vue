@@ -34,7 +34,13 @@ import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import { SiteLanguage } from '@/config/locale'
 import { CHANNEL_KIND_LIST, RatioFilter, RatioSortBy, SortDir, channelKindLabel } from '@/config/monitor'
 import { currentLanguage } from '@/i18n'
-import { DEFAULT_PAGE_SIZE, type PageSize, computeGlobalKpi } from '@/lib/monitorFeed'
+import {
+  DEFAULT_PAGE_SIZE,
+  type PageSize,
+  computeGlobalKpi,
+  transitionErrorOnlyView,
+  transitionKpiRatioFilter,
+} from '@/lib/monitorFeed'
 import { buildHomeUrl, extractSitePrefill, navigateExternal, type SitePrefill } from '@/lib/redirect'
 import { useAuth } from '@/stores/auth'
 import { useToast } from '@/stores/toast'
@@ -254,29 +260,61 @@ function handleSortChange(nextBy: RatioSortBy, nextDir: SortDir) {
 }
 
 function handleErrorOnlyViewChange(enabled: boolean) {
-  errorOnlyView.value = enabled
-  if (enabled && selectedSiteId.value) {
-    selectedSiteId.value = null
+  const { next, shouldReloadRatios } = transitionErrorOnlyView(
+    {
+      selectedSiteId: selectedSiteId.value,
+      selectedFilter: selectedFilter.value,
+      currentPage: currentPage.value,
+      errorOnlyView: errorOnlyView.value,
+    },
+    enabled,
+  )
+  errorOnlyView.value = next.errorOnlyView
+  selectedSiteId.value = next.selectedSiteId
+  currentPage.value = next.currentPage
+  if (shouldReloadRatios) {
+    void loadRatios()
   }
 }
 
 function handleKpiRatioFilter(filter: RatioFilter) {
   if (sites.value.length === 0) return
-  const siteChanged = selectedSiteId.value !== null
-  const filterChanged = selectedFilter.value !== filter
-  errorOnlyView.value = false
-  selectedSiteId.value = null
-  selectedFilter.value = filter
-  currentPage.value = 1
-  if (siteChanged || filterChanged) {
+  const { next, shouldReloadRatios } = transitionKpiRatioFilter(
+    {
+      selectedSiteId: selectedSiteId.value,
+      selectedFilter: selectedFilter.value,
+      currentPage: currentPage.value,
+      errorOnlyView: errorOnlyView.value,
+    },
+    filter,
+  )
+  errorOnlyView.value = next.errorOnlyView
+  selectedSiteId.value = next.selectedSiteId
+  selectedFilter.value = next.selectedFilter
+  currentPage.value = next.currentPage
+  if (shouldReloadRatios) {
     void loadRatios()
   }
 }
 
 function handleKpiErrorSites() {
   if (sites.value.length === 0) return
-  selectedSiteId.value = null
-  errorOnlyView.value = !errorOnlyView.value
+  const { next, shouldReloadRatios } = transitionErrorOnlyView(
+    {
+      selectedSiteId: selectedSiteId.value,
+      selectedFilter: selectedFilter.value,
+      currentPage: currentPage.value,
+      errorOnlyView: errorOnlyView.value,
+    },
+    !errorOnlyView.value,
+    true,
+  )
+  errorOnlyView.value = next.errorOnlyView
+  selectedSiteId.value = next.selectedSiteId
+  currentPage.value = next.currentPage
+  if (shouldReloadRatios) {
+    void loadRatios()
+  }
 }
 
 function openAlertsDialog(siteId: string | null = null) {

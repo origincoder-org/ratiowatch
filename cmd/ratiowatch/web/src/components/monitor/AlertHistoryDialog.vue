@@ -285,6 +285,12 @@ function goToPage(target: number) {
                 {{ formatDeltaBps(ev.delta_bps, 'arrow') }}
               </span>
               <span
+                v-else-if="ev.baseline_ratio_micros === 0 && ev.today_ratio_micros > 0"
+                class="font-mono font-bold text-up-fg"
+              >
+                {{ t('monitor.alertsDialog.zeroToNonZero') }}
+              </span>
+              <span
                 v-if="ev.threshold_ratio_micros > 0"
                 class="inline-flex min-h-6 items-center rounded-badge border border-danger-border bg-danger-soft px-2 font-mono text-sm font-semibold text-danger-ink tabular-nums"
               >

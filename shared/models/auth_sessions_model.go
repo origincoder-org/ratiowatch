@@ -71,9 +71,11 @@ func (m *customAuthSessionsModel) FindActiveByIDAndUser(ctx context.Context, id,
 		Where("id = ? AND user_id = ? AND revoked_at IS NULL AND expires_at > ?", id, userID, now))
 }
 
-// RevokeOthersByUser conditionally revokes all live non-revoked sessions owned by userID except keepSessionID,
-// returning the revoked token_hash slices so callers can immediately evict them from the auth cache after commit.
-// (条件批量吊销指定用户除当前会话外的全部未吊销会话，并返回被吊销会话的 token_hash 列表供提交后清缓存。)
+// RevokeOthersByUser conditionally revokes all live, non-revoked, unexpired sessions owned by userID
+// except keepSessionID, returning the revoked token_hash slices so callers can immediately evict them
+// from the auth cache after commit without touching naturally expired historical sessions.
+// (条件批量吊销指定用户除当前会话外仍活跃未过期的全部会话，返回被吊销会话的 token_hash 列表供提交后清缓存；
+// 已自然过期的历史会话不写入 revoked_at、不写无意义缓存墓碑，也不计入吊销数。)
 func (m *customAuthSessionsModel) RevokeOthersByUser(ctx context.Context, userID, keepSessionID string, revokedAt time.Time) ([][]byte, error) {
 	if userID == "" {
 		return nil, nil
@@ -86,7 +88,7 @@ func (m *customAuthSessionsModel) RevokeOthersByUser(ctx context.Context, userID
 				{Name: "token_hash"},
 			},
 		}).
-		Where("user_id = ? AND revoked_at IS NULL", userID)
+		Where("user_id = ? AND revoked_at IS NULL AND expires_at > ?", userID, revokedAt)
 	if keepSessionID != "" {
 		q = q.Where("id <> ?", keepSessionID)
 	}

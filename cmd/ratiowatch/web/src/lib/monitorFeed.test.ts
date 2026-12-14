@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { GroupStatus, RatioDirection, RatioSortBy, SiteStatus, SortDir } from '@/config/monitor'
+import { GroupStatus, RatioDirection, RatioFilter, RatioSortBy, SiteStatus, SortDir } from '@/config/monitor'
 import {
   DEFAULT_PAGE_SIZE,
   PAGE_SIZE_OPTIONS,
@@ -9,6 +9,8 @@ import {
   defaultSortDirFor,
   nextSortState,
   selectErrorSites,
+  transitionErrorOnlyView,
+  transitionKpiRatioFilter,
 } from './monitorFeed'
 
 describe('monitorFeed helpers', () => {
@@ -112,5 +114,77 @@ describe('monitorFeed helpers', () => {
       exceededOrMissing: 3,
       errorSites: 1,
     })
+  })
+
+  it('reloads ratios and resets page when clearing a selected site via error-only view', () => {
+    const enteringFromSite = transitionErrorOnlyView(
+      {
+        selectedSiteId: 'site-1',
+        selectedFilter: RatioFilter.Changed,
+        currentPage: 3,
+        errorOnlyView: false,
+      },
+      true,
+    )
+    expect(enteringFromSite).toEqual({
+      next: {
+        selectedSiteId: null,
+        selectedFilter: RatioFilter.Changed,
+        currentPage: 1,
+        errorOnlyView: true,
+      },
+      shouldReloadRatios: true,
+    })
+
+    // Toggling off when already on all-sites does not trigger redundant reload (全站态退出异常站无需重复拉取)
+    const exitingAllSites = transitionErrorOnlyView(enteringFromSite.next, false)
+    expect(exitingAllSites).toEqual({
+      next: {
+        selectedSiteId: null,
+        selectedFilter: RatioFilter.Changed,
+        currentPage: 1,
+        errorOnlyView: false,
+      },
+      shouldReloadRatios: false,
+    })
+
+    // KPI error toggle explicitly clearing a selected site reloads even when toggling off
+    const kpiToggleClearingSite = transitionErrorOnlyView(
+      {
+        selectedSiteId: 'site-2',
+        selectedFilter: RatioFilter.All,
+        currentPage: 2,
+        errorOnlyView: true,
+      },
+      false,
+      true,
+    )
+    expect(kpiToggleClearingSite.next.selectedSiteId).toBeNull()
+    expect(kpiToggleClearingSite.next.currentPage).toBe(1)
+    expect(kpiToggleClearingSite.shouldReloadRatios).toBe(true)
+  })
+
+  it('reloads ratios when clicking the same KPI filter from page > 1', () => {
+    const sameFilterPage2 = transitionKpiRatioFilter(
+      {
+        selectedSiteId: null,
+        selectedFilter: RatioFilter.Changed,
+        currentPage: 2,
+        errorOnlyView: false,
+      },
+      RatioFilter.Changed,
+    )
+    expect(sameFilterPage2).toEqual({
+      next: {
+        selectedSiteId: null,
+        selectedFilter: RatioFilter.Changed,
+        currentPage: 1,
+        errorOnlyView: false,
+      },
+      shouldReloadRatios: true,
+    })
+
+    const sameFilterPage1 = transitionKpiRatioFilter(sameFilterPage2.next, RatioFilter.Changed)
+    expect(sameFilterPage1.shouldReloadRatios).toBe(false)
   })
 })

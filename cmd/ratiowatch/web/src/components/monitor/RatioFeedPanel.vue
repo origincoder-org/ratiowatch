@@ -101,7 +101,19 @@ const localSearch = ref(props.searchQuery)
 const siteMenuOpen = ref(false)
 const siteMenuQuery = ref('')
 const errorSitesExpanded = ref(false)
-const sortStatusAnnouncement = ref('')
+const hasUserSorted = ref(false)
+
+// Derive sort announcement reactively from current locale, sortBy, and sortDir so language switches never leave stale text
+// (随当前语言与排序态动态派生无障碍播报，切换中英文后不残留旧语言文案)
+const sortStatusAnnouncement = computed(() => {
+  if (!hasUserSorted.value) return ''
+  return props.sortBy === RatioSortBy.Default
+    ? t('monitor.feed.sortClearedAnnouncement')
+    : t('monitor.feed.sortedAnnouncement', {
+        column: ratioSortByLabel(props.sortBy),
+        dir: props.sortDir === SortDir.Asc ? t('monitor.feed.sortAscLabel') : t('monitor.feed.sortDescLabel'),
+      })
+})
 
 const sitePickerRef = ref<HTMLElement | null>(null)
 const siteTriggerRef = ref<HTMLButtonElement | null>(null)
@@ -245,19 +257,13 @@ function ariaSortFor(column: RatioSortBy): 'ascending' | 'descending' | undefine
 }
 
 function handleColumnSort(column: RatioSortBy) {
+  hasUserSorted.value = true
   const next = nextSortState({ sortBy: props.sortBy, sortDir: props.sortDir }, column)
   emit('update:sort', next.sortBy, next.sortDir)
-  sortStatusAnnouncement.value =
-    next.sortBy === RatioSortBy.Default
-      ? t('monitor.feed.sortClearedAnnouncement')
-      : t('monitor.feed.sortedAnnouncement', {
-          column: ratioSortByLabel(next.sortBy),
-          dir:
-            next.sortDir === SortDir.Asc ? t('monitor.feed.sortAscLabel') : t('monitor.feed.sortDescLabel'),
-        })
 }
 
 function handleMobileSortFieldChange(e: Event) {
+  hasUserSorted.value = true
   const val = (e.target as HTMLSelectElement).value as RatioSortBy
   const dir = val === RatioSortBy.Default ? SortDir.Desc : defaultSortDirFor(val)
   emit('update:sort', val, dir)
@@ -265,6 +271,7 @@ function handleMobileSortFieldChange(e: Event) {
 
 function toggleMobileSortDir() {
   if (props.sortBy === RatioSortBy.Default) return
+  hasUserSorted.value = true
   const nextDir = props.sortDir === SortDir.Asc ? SortDir.Desc : SortDir.Asc
   emit('update:sort', props.sortBy, nextDir)
 }
@@ -1087,22 +1094,33 @@ const emptyDesc = computed(() => {
             role="region"
             :aria-label="t('monitor.feed.title')"
           >
-            <table class="w-full min-w-[1040px] border-collapse text-sm">
+            <table class="w-full min-w-[980px] table-fixed border-collapse text-sm">
               <caption class="sr-only">
                 {{
                   t('monitor.feed.title')
                 }}
               </caption>
+              <colgroup>
+                <col class="w-[13%]" />
+                <col class="w-[15%]" />
+                <col class="w-[8%]" />
+                <col class="w-[7%]" />
+                <col class="w-[14%]" />
+                <col class="w-[10%]" />
+                <col class="w-[9.5%]" />
+                <col class="w-[8.5%]" />
+                <col class="w-[15%]" />
+              </colgroup>
               <thead>
                 <tr class="border-b border-line bg-surface-subtle text-left text-muted">
                   <th
                     scope="col"
                     :aria-sort="ariaSortFor(RatioSortBy.Group)"
-                    class="w-[15%] p-0 font-semibold whitespace-nowrap"
+                    class="p-0 font-semibold whitespace-nowrap"
                   >
                     <button
                       type="button"
-                      class="flex min-h-10 w-full cursor-pointer items-center gap-1 py-2.5 pr-2.5 pl-5 text-left font-semibold transition-colors hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none focus-visible:ring-inset"
+                      class="flex min-h-10 w-full cursor-pointer items-center gap-1 py-2.5 pr-1.5 pl-4 text-left font-semibold transition-colors hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none focus-visible:ring-inset"
                       :class="{ 'text-primary-active': sortBy === RatioSortBy.Group }"
                       :aria-description="t('monitor.feed.sortableColHint')"
                       @click="handleColumnSort(RatioSortBy.Group)"
@@ -1125,11 +1143,11 @@ const emptyDesc = computed(() => {
                   <th
                     scope="col"
                     :aria-sort="ariaSortFor(RatioSortBy.Site)"
-                    class="w-[17%] p-0 font-semibold whitespace-nowrap"
+                    class="p-0 font-semibold whitespace-nowrap"
                   >
                     <button
                       type="button"
-                      class="flex min-h-10 w-full cursor-pointer items-center gap-1 px-2.5 py-2.5 text-left font-semibold transition-colors hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none focus-visible:ring-inset"
+                      class="flex min-h-10 w-full cursor-pointer items-center gap-1 px-1.5 py-2.5 text-left font-semibold transition-colors hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none focus-visible:ring-inset"
                       :class="{ 'text-primary-active': sortBy === RatioSortBy.Site }"
                       :aria-description="t('monitor.feed.sortableColHint')"
                       @click="handleColumnSort(RatioSortBy.Site)"
@@ -1149,22 +1167,22 @@ const emptyDesc = computed(() => {
                     </button>
                   </th>
 
-                  <th scope="col" class="w-[8%] px-2.5 py-2.5 font-semibold whitespace-nowrap">
+                  <th scope="col" class="px-1.5 py-2.5 font-semibold whitespace-nowrap">
                     {{ t('monitor.feed.colProtocol') }}
                   </th>
 
-                  <th scope="col" class="w-[7%] px-2.5 py-2.5 font-semibold whitespace-nowrap">
+                  <th scope="col" class="px-1.5 py-2.5 font-semibold whitespace-nowrap">
                     {{ t('monitor.feed.colCap') }}
                   </th>
 
                   <th
                     scope="col"
                     :aria-sort="ariaSortFor(RatioSortBy.TodayRatio)"
-                    class="w-[14%] p-0 font-semibold whitespace-nowrap"
+                    class="p-0 font-semibold whitespace-nowrap"
                   >
                     <button
                       type="button"
-                      class="flex min-h-10 w-full cursor-pointer items-center gap-1 px-2.5 py-2.5 text-left font-semibold transition-colors hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none focus-visible:ring-inset"
+                      class="flex min-h-10 w-full cursor-pointer items-center gap-1 px-1.5 py-2.5 text-left font-semibold transition-colors hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none focus-visible:ring-inset"
                       :class="{ 'text-primary-active': sortBy === RatioSortBy.TodayRatio }"
                       :aria-description="t('monitor.feed.sortableColHint')"
                       @click="handleColumnSort(RatioSortBy.TodayRatio)"
@@ -1184,18 +1202,18 @@ const emptyDesc = computed(() => {
                     </button>
                   </th>
 
-                  <th scope="col" class="w-[8%] px-2.5 py-2.5 text-center font-semibold whitespace-nowrap">
+                  <th scope="col" class="px-1 py-2.5 text-center font-semibold whitespace-nowrap">
                     {{ t('monitor.feed.colTrend') }}
                   </th>
 
                   <th
                     scope="col"
                     :aria-sort="ariaSortFor(RatioSortBy.DeltaBps)"
-                    class="w-[10%] p-0 text-right font-semibold whitespace-nowrap"
+                    class="p-0 text-right font-semibold whitespace-nowrap"
                   >
                     <button
                       type="button"
-                      class="flex min-h-10 w-full cursor-pointer items-center justify-end gap-1 px-2.5 py-2.5 text-right font-semibold transition-colors hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none focus-visible:ring-inset"
+                      class="flex min-h-10 w-full cursor-pointer items-center justify-end gap-1 px-1.5 py-2.5 text-right font-semibold transition-colors hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none focus-visible:ring-inset"
                       :class="{ 'text-primary-active': sortBy === RatioSortBy.DeltaBps }"
                       :aria-description="t('monitor.feed.sortableColHint')"
                       @click="handleColumnSort(RatioSortBy.DeltaBps)"
@@ -1218,11 +1236,11 @@ const emptyDesc = computed(() => {
                   <th
                     scope="col"
                     :aria-sort="ariaSortFor(RatioSortBy.UpdatedAt)"
-                    class="w-[8%] p-0 text-right font-semibold whitespace-nowrap"
+                    class="p-0 text-right font-semibold whitespace-nowrap"
                   >
                     <button
                       type="button"
-                      class="flex min-h-10 w-full cursor-pointer items-center justify-end gap-1 px-2.5 py-2.5 text-right font-semibold transition-colors hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none focus-visible:ring-inset"
+                      class="flex min-h-10 w-full cursor-pointer items-center justify-end gap-1 px-1.5 py-2.5 text-right font-semibold transition-colors hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none focus-visible:ring-inset"
                       :class="{ 'text-primary-active': sortBy === RatioSortBy.UpdatedAt }"
                       :aria-description="t('monitor.feed.sortableColHint')"
                       @click="handleColumnSort(RatioSortBy.UpdatedAt)"
@@ -1242,10 +1260,7 @@ const emptyDesc = computed(() => {
                     </button>
                   </th>
 
-                  <th
-                    scope="col"
-                    class="w-[13%] py-2.5 pr-5 pl-2.5 text-right font-semibold whitespace-nowrap"
-                  >
+                  <th scope="col" class="py-2.5 pr-4 pl-1.5 text-right font-semibold whitespace-nowrap">
                     {{ t('monitor.feed.colActions') }}
                   </th>
                 </tr>
@@ -1262,7 +1277,7 @@ const emptyDesc = computed(() => {
                   "
                 >
                   <!-- Col 1: Group Name (+ optional rename or missing action) -->
-                  <th scope="row" class="max-w-[175px] py-3 pr-2.5 pl-5 text-left align-middle font-normal">
+                  <th scope="row" class="py-3 pr-1.5 pl-4 text-left align-middle font-normal">
                     <div class="truncate text-base font-semibold text-ink" :title="item.display_name">
                       {{ item.display_name }}
                     </div>
@@ -1308,7 +1323,7 @@ const emptyDesc = computed(() => {
                   </th>
 
                   <!-- Col 2: Site Host + Optional Remark + Muted Marker -->
-                  <td class="max-w-[195px] px-2.5 py-3 align-middle">
+                  <td class="px-1.5 py-3 align-middle">
                     <button
                       type="button"
                       class="group block max-w-full cursor-pointer rounded-md text-left focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none"
@@ -1335,9 +1350,9 @@ const emptyDesc = computed(() => {
                   </td>
 
                   <!-- Col 3: Independent Protocol Column -->
-                  <td class="px-2.5 py-3 align-middle">
+                  <td class="px-1.5 py-3 align-middle">
                     <span
-                      class="inline-flex min-h-7 items-center rounded-badge border px-2 text-sm font-semibold whitespace-nowrap"
+                      class="inline-flex min-h-7 items-center rounded-badge border px-1.5 text-sm font-semibold whitespace-nowrap"
                       :class="[
                         protocolColumnTone(item.protocol, item.is_custom_path),
                         { 'font-mono': !item.is_custom_path },
@@ -1349,13 +1364,13 @@ const emptyDesc = computed(() => {
                   </td>
 
                   <!-- Col 4: Upper Cap -->
-                  <td class="px-2.5 py-3 align-middle">
+                  <td class="px-1.5 py-3 align-middle">
                     <span
                       v-if="item.alert_threshold_micros > 0 && item.threshold_exceeded"
-                      class="inline-flex items-center gap-1.5 font-mono text-sm font-bold whitespace-nowrap text-danger-ink tabular-nums"
+                      class="inline-flex items-center gap-1 font-mono text-sm font-bold whitespace-nowrap text-danger-ink tabular-nums"
                     >
                       <span class="size-1.5 shrink-0 rounded-full bg-danger" aria-hidden="true" />
-                      <span>&gt; {{ formatRatioMicros(item.alert_threshold_micros) }}</span>
+                      <span>&gt;{{ formatRatioMicros(item.alert_threshold_micros) }}</span>
                     </span>
                     <span
                       v-else-if="item.alert_threshold_micros > 0"
@@ -1367,7 +1382,7 @@ const emptyDesc = computed(() => {
                   </td>
 
                   <!-- Col 5: Yesterday -> Today -->
-                  <td class="px-2.5 py-3 align-middle">
+                  <td class="px-1.5 py-3 align-middle">
                     <div v-if="item.group_status === GroupStatus.Missing" class="text-sm text-muted">
                       <span>
                         {{
@@ -1376,12 +1391,12 @@ const emptyDesc = computed(() => {
                             : t('monitor.feed.firstDayTag')
                         }}
                       </span>
-                      <span class="ml-1.5 font-mono font-medium text-ink-secondary tabular-nums">
+                      <span class="ml-1 font-mono font-medium text-ink-secondary tabular-nums">
                         {{ formatRatioMicros(item.baseline_ratio_micros) }}
                       </span>
                     </div>
                     <div v-else class="flex flex-col gap-0.5">
-                      <div class="inline-flex items-center gap-1.5 whitespace-nowrap">
+                      <div class="inline-flex items-center gap-1 whitespace-nowrap">
                         <span class="font-mono text-sm text-muted tabular-nums">
                           {{ formatRatioMicros(item.baseline_ratio_micros) }}
                         </span>
@@ -1406,7 +1421,7 @@ const emptyDesc = computed(() => {
                   </td>
 
                   <!-- Col 6: 30D Trend Sparkline -->
-                  <td class="px-2.5 py-3 text-center align-middle">
+                  <td class="px-1 py-3 text-center align-middle">
                     <RatioSparkline
                       compact
                       :points="item.recent_points ?? []"
@@ -1422,10 +1437,10 @@ const emptyDesc = computed(() => {
                   </td>
 
                   <!-- Col 7: Clean Delta Pill -->
-                  <td class="px-2.5 py-3 text-right align-middle">
+                  <td class="px-1.5 py-3 text-right align-middle">
                     <span
                       v-if="item.group_status === GroupStatus.Missing"
-                      class="inline-flex min-h-7 min-w-20 items-center justify-center rounded-full border px-2.5 text-sm font-bold whitespace-nowrap"
+                      class="inline-flex min-h-7 min-w-[74px] items-center justify-center rounded-full border px-2 text-sm font-bold whitespace-nowrap"
                       :class="groupStatusTone(item.group_status)"
                     >
                       {{
@@ -1436,7 +1451,7 @@ const emptyDesc = computed(() => {
                     </span>
                     <span
                       v-else
-                      class="inline-flex min-h-7 min-w-20 items-center justify-center rounded-full border px-2.5 text-sm font-bold whitespace-nowrap tabular-nums"
+                      class="inline-flex min-h-7 min-w-[74px] items-center justify-center rounded-full border px-2 text-sm font-bold whitespace-nowrap tabular-nums"
                       :class="directionPillTone(item.direction)"
                     >
                       {{ formatDirectionDelta(item.delta_bps, item.direction) }}
@@ -1445,18 +1460,18 @@ const emptyDesc = computed(() => {
 
                   <!-- Col 8: Updated At (Relative + Full Beijing Time Tooltip) -->
                   <td
-                    class="px-2.5 py-3 text-right align-middle text-sm whitespace-nowrap text-muted tabular-nums"
+                    class="px-1.5 py-3 text-right align-middle text-sm whitespace-nowrap text-muted tabular-nums"
                     :title="formatTime(item.updated_at)"
                   >
                     {{ formatRelativeTime(item.updated_at) }}
                   </td>
 
                   <!-- Col 9: Inline Quick Actions (Trend / Probe / Edit / Probe Logs / Alert History) -->
-                  <td class="py-3 pr-5 pl-2 text-right align-middle">
+                  <td class="py-3 pr-4 pl-1 text-right align-middle">
                     <div class="inline-flex items-center justify-end gap-0.5">
                       <button
                         type="button"
-                        class="inline-grid size-8 cursor-pointer place-items-center rounded-lg text-muted transition-colors hover:bg-surface-hover hover:text-primary-active focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none"
+                        class="inline-grid size-7 cursor-pointer place-items-center rounded-lg text-muted transition-colors hover:bg-surface-hover hover:text-primary-active focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none"
                         :title="t('monitor.feed.actionTrendTitle')"
                         :aria-label="
                           t('monitor.feed.sparklineAria', {
@@ -1470,7 +1485,7 @@ const emptyDesc = computed(() => {
                       </button>
                       <button
                         type="button"
-                        class="inline-grid size-8 cursor-pointer place-items-center rounded-lg text-muted transition-colors hover:bg-surface-hover hover:text-primary-active focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-45"
+                        class="inline-grid size-7 cursor-pointer place-items-center rounded-lg text-muted transition-colors hover:bg-surface-hover hover:text-primary-active focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-45"
                         :disabled="probingSiteId !== null || !siteById.has(item.site_id)"
                         :title="t('monitor.feed.probeNow')"
                         :aria-label="t('monitor.feed.probeSiteAria', { host: item.site_host })"
@@ -1484,7 +1499,7 @@ const emptyDesc = computed(() => {
                       </button>
                       <button
                         type="button"
-                        class="inline-grid size-8 cursor-pointer place-items-center rounded-lg text-muted transition-colors hover:bg-surface-hover hover:text-primary-active focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none"
+                        class="inline-grid size-7 cursor-pointer place-items-center rounded-lg text-muted transition-colors hover:bg-surface-hover hover:text-primary-active focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none"
                         :title="t('monitor.feed.manageGroups')"
                         :aria-label="t('monitor.feed.editSiteAria', { host: item.site_host })"
                         @click="emit('editSite', item.site_id)"
@@ -1493,7 +1508,7 @@ const emptyDesc = computed(() => {
                       </button>
                       <button
                         type="button"
-                        class="inline-grid size-8 cursor-pointer place-items-center rounded-lg text-muted transition-colors hover:bg-surface-hover hover:text-primary-active focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-45"
+                        class="inline-grid size-7 cursor-pointer place-items-center rounded-lg text-muted transition-colors hover:bg-surface-hover hover:text-primary-active focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-45"
                         :disabled="!siteById.has(item.site_id)"
                         :title="t('monitor.feed.probeLogsBtn')"
                         :aria-label="t('monitor.feed.probeLogsAria', { host: item.site_host })"
@@ -1503,7 +1518,7 @@ const emptyDesc = computed(() => {
                       </button>
                       <button
                         type="button"
-                        class="inline-grid size-8 cursor-pointer place-items-center rounded-lg text-muted transition-colors hover:bg-surface-hover hover:text-primary-active focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none"
+                        class="inline-grid size-7 cursor-pointer place-items-center rounded-lg text-muted transition-colors hover:bg-surface-hover hover:text-primary-active focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none"
                         :title="t('monitor.feed.alertHistoryBtn')"
                         :aria-label="t('monitor.feed.alertHistoryAria', { host: item.site_host })"
                         @click="emit('openAlerts', item.site_id)"

@@ -67,7 +67,7 @@ const lastPoint = computed(() =>
     type="button"
     class="group inline-flex min-h-9 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-control border text-sm font-medium text-ink-secondary transition-colors hover:border-primary-border hover:bg-primary-tint hover:text-primary-active focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none"
     :class="
-      compact ? 'border-transparent bg-transparent px-2 py-1' : 'border-line bg-surface-subtle px-2.5 py-1'
+      compact ? 'border-transparent bg-transparent px-1 py-1' : 'border-line bg-surface-subtle px-2.5 py-1'
     "
     :aria-label="label"
     :title="label"

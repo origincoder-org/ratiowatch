@@ -5,9 +5,11 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/origincoder-org/ratiowatch/shared/bizerr"
 	"github.com/origincoder-org/ratiowatch/shared/domain"
+	"github.com/origincoder-org/ratiowatch/shared/models"
 	"github.com/origincoder-org/ratiowatch/shared/service/identity"
 )
 
@@ -109,6 +111,19 @@ func TestChangePasswordRevokesOtherSessionsAndInvalidatesCacheImmediately_PG(t *
 		t.Fatalf("Login devC: %v", err)
 	}
 
+	// Insert one naturally expired, unrevoked historical session to verify ChangePassword does not revoke,
+	// tombstone, or count already-expired sessions (构造 1 条已自然过期且未吊销的历史会话，验证改密不吊销、不写墓碑且不计入总数)
+	expiredSess := &models.AuthSessions{
+		UserId:    devA.User.ID,
+		TokenHash: []byte("expired-historical-token-hash-01"),
+		ExpiresAt: time.Now().Add(-time.Hour),
+		Ip:        "10.0.0.99",
+		UserAgent: "Expired-Device",
+	}
+	if err := models.NewAuthSessionsModel(h.db).InsertOne(ctx, expiredSess); err != nil {
+		t.Fatalf("InsertOne expired historical session: %v", err)
+	}
+
 	// Warm Redis auth cache for ALL three devices before ChangePassword
 	// (修改密码前先对三台设备执行 Authenticate，确保会话全部进入认证缓存)
 	actorA, err := h.svc.Authenticate(ctx, devA.Token)
@@ -158,7 +173,27 @@ func TestChangePasswordRevokesOtherSessionsAndInvalidatesCacheImmediately_PG(t *
 		t.Fatalf("ChangePassword valid: %v", err)
 	}
 	if out.RevokedSessionCount != 2 {
-		t.Fatalf("RevokedSessionCount = %d, want 2", out.RevokedSessionCount)
+		t.Fatalf("RevokedSessionCount = %d, want 2 (must exclude expired historical session)", out.RevokedSessionCount)
+	}
+	expiredAfter, err := models.NewAuthSessionsModel(h.db).FindOne(ctx, expiredSess.Id)
+	if err != nil || expiredAfter == nil {
+		t.Fatalf("FindOne expired session after ChangePassword: (%+v, %v)", expiredAfter, err)
+	}
+	if expiredAfter.RevokedAt != nil {
+		t.Fatalf("expired historical session must stay unrevoked, got revoked_at=%v", expiredAfter.RevokedAt)
+	}
+	if h.rdb != nil {
+		tombstoneCount := 0
+		iter := h.rdb.Scan(ctx, 0, h.keyPrefix+"auth:srev:*", 100).Iterator()
+		for iter.Next(ctx) {
+			tombstoneCount++
+		}
+		if err := iter.Err(); err != nil {
+			t.Fatalf("scan session revocation tombstones: %v", err)
+		}
+		if tombstoneCount != 2 {
+			t.Fatalf("expected exactly 2 Redis revocation tombstones (excluding expired session), got %d", tombstoneCount)
+		}
 	}
 
 	// Redline assertion: immediate next Authenticate on devB & devC MUST fail with 401, while devA keeps working
@@ -272,6 +307,19 @@ func TestListAndRevokeSessionInvalidatesCacheImmediately_PG(t *testing.T) {
 	actor2, err := h.svc.Authenticate(ctx, u2Dev.Token)
 	if err != nil {
 		t.Fatalf("Authenticate u2Dev: %v", err)
+	}
+	if h.rdb != nil {
+		cachedCount := 0
+		iter := h.rdb.Scan(ctx, 0, h.keyPrefix+"auth:sess:*", 100).Iterator()
+		for iter.Next(ctx) {
+			cachedCount++
+		}
+		if err := iter.Err(); err != nil {
+			t.Fatalf("scan session cache before revoke: %v", err)
+		}
+		if cachedCount < 3 {
+			t.Fatalf("expected >= 3 warmed session cache keys in Redis before RevokeSession, got %d", cachedCount)
+		}
 	}
 
 	sessions, err := h.svc.ListSessions(ctx, actor1A)

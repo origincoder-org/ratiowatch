@@ -1,4 +1,4 @@
-import { GroupStatus, RatioDirection, RatioSortBy, SiteStatus, SortDir } from '@/config/monitor'
+import { GroupStatus, RatioDirection, RatioFilter, RatioSortBy, SiteStatus, SortDir } from '@/config/monitor'
 
 // Supported server-backed page sizes for the ratio comparison table; minimum is 20
 // (倍率对比表统一分页档位，与全系统默认 20 条/页对齐)
@@ -174,4 +174,66 @@ export function computeGlobalKpi(sites: readonly KpiSiteLike[]): GlobalKpiSummar
   }
 
   return { totalGroups, changed, up, down, exceeded, missing, exceededOrMissing, errorSites }
+}
+
+export interface WorkspaceFeedState {
+  selectedSiteId: string | null
+  selectedFilter: RatioFilter
+  currentPage: number
+  errorOnlyView: boolean
+}
+
+export interface WorkspaceFeedTransition {
+  next: WorkspaceFeedState
+  shouldReloadRatios: boolean
+}
+
+// Transition for entering/exiting the Error Sites view (filter pill or KPI card).
+// Whenever an active single-site selection is cleared, reset page to 1 and reload ratios so returning never displays stale single-site rows.
+// (切入/退出异常站视图的状态迁移：清空单站筛选时同步复位页码并重拉倍率，防止回切倍率表残留单站旧数据)
+export function transitionErrorOnlyView(
+  state: WorkspaceFeedState,
+  enabled: boolean,
+  clearSelectedSite = enabled,
+): WorkspaceFeedTransition {
+  const hadSelectedSite = state.selectedSiteId !== null
+  if (clearSelectedSite && hadSelectedSite) {
+    return {
+      next: {
+        ...state,
+        errorOnlyView: enabled,
+        selectedSiteId: null,
+        currentPage: 1,
+      },
+      shouldReloadRatios: true,
+    }
+  }
+  return {
+    next: {
+      ...state,
+      errorOnlyView: enabled,
+    },
+    shouldReloadRatios: false,
+  }
+}
+
+// Transition for clicking any global ratio KPI card (All / Changed / Exceeded / Missing).
+// Clears single-site filter, exits error-only view, resets page to 1, and triggers a reload whenever site, filter, or page changed.
+// (点击顶部全局倍率 KPI 卡片的状态迁移：清空单站、退出异常站并复位第 1 页；站点、筛选或页码任一变化均触发重拉)
+export function transitionKpiRatioFilter(
+  state: WorkspaceFeedState,
+  targetFilter: RatioFilter,
+): WorkspaceFeedTransition {
+  const siteChanged = state.selectedSiteId !== null
+  const filterChanged = state.selectedFilter !== targetFilter
+  const pageChanged = state.currentPage !== 1
+  return {
+    next: {
+      selectedSiteId: null,
+      selectedFilter: targetFilter,
+      currentPage: 1,
+      errorOnlyView: false,
+    },
+    shouldReloadRatios: siteChanged || filterChanged || pageChanged,
+  }
 }
