@@ -249,6 +249,20 @@ func FormatForDingTalk(content string) string {
 	return strings.TrimSpace(stripFontTags(content))
 }
 
+// FormatForFeishu strips WeCom-only <font> tags so Feishu interactive card markdown elements
+// render cleanly without leaked HTML color markup.
+// (飞书外发格式适配器：剥离企微私有 <font> 标签，确保飞书交互卡片 Markdown 正文干净渲染不泄漏标签。)
+func FormatForFeishu(content string) string {
+	return strings.TrimSpace(stripFontTags(content))
+}
+
+// FormatForWebhookSummary strips WeCom-only <font> tags to produce a clean Markdown summary
+// for generic JSON Webhook payloads.
+// (通用 JSON Webhook 摘要适配器：剥离企微私有 <font> 标签，输出可直接消费的干净 Markdown 摘要。)
+func FormatForWebhookSummary(content string) string {
+	return strings.TrimSpace(stripFontTags(content))
+}
+
 // FormatForTelegram converts rendered alert Markdown into safe, balanced Telegram HTML
 // using only universally supported tags (<b>, <code>, <blockquote>) after stripping WeCom <font> tags.
 // (Telegram 外发格式适配器：先剥离企微私有 <font> 标签，再将告警 Markdown 确定性转换为全端兼容的安全 Telegram HTML。)

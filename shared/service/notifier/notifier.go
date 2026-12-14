@@ -6,12 +6,14 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -152,8 +154,8 @@ func WithTelegramBaseURLForTest(baseURL string) Option {
 }
 
 // ShouldUseProxy determines whether outbound notifications for kind route through the global proxy.
-// Telegram follows ForTelegram || ForAllNotify; WeCom and DingTalk stay direct unless ForAllNotify is on.
-// (按渠道类型与全局代理开关判定告警外发是否走代理：Telegram 跟随 ForTelegram||ForAllNotify，企微与钉钉默认直连仅在 ForAllNotify 开启时走代理。)
+// Telegram follows ForTelegram || ForAllNotify; WeCom, DingTalk, Feishu, and Generic Webhook stay direct unless ForAllNotify is on.
+// (按渠道类型与全局代理开关判定告警外发是否走代理：Telegram 跟随 ForTelegram||ForAllNotify，企微、钉钉、飞书与通用 Webhook 默认直连仅在 ForAllNotify 开启时走代理。)
 func ShouldUseProxy(kind domain.ChannelKind, cfg probe.ProxySettings) bool {
 	if !cfg.Configured() {
 		return false
@@ -168,8 +170,8 @@ func ShouldUseProxy(kind domain.ChannelKind, cfg probe.ProxySettings) bool {
 	}
 }
 
-// Service manages alert channel credentials and outbound delivery to WeCom, DingTalk, and Telegram
-// (管理报警渠道凭据加解密并向企微、钉钉和 Telegram 投递告警的服务)
+// Service manages alert channel credentials and outbound delivery to WeCom, DingTalk, Telegram, Feishu, and Generic JSON Webhook
+// (管理报警渠道凭据加解密并向企微、钉钉、Telegram、飞书与通用 JSON Webhook 投递告警的服务)
 type Service struct {
 	keyring           *cryptox.Keyring
 	httpClient        *http.Client
@@ -545,11 +547,10 @@ func (s *Service) deliver(ctx context.Context, channelID string, kind domain.Cha
 		err = s.sendDingTalk(sendCtx, cfg, env.Title, FormatForDingTalk(env.Body), useProxy, proxyCfg.URL)
 	case domain.ChannelKindTelegram:
 		err = s.sendTelegram(sendCtx, cfg, FormatForTelegram(env.Body), useProxy, proxyCfg.URL)
-	case domain.ChannelKindFeishu, domain.ChannelKindWebhook:
-		err = &DeliveryError{
-			Message:   fmt.Sprintf("channel kind %s outbound transport not yet wired", kind),
-			Retryable: false,
-		}
+	case domain.ChannelKindFeishu:
+		err = s.sendFeishu(sendCtx, cfg, env, useProxy, proxyCfg.URL)
+	case domain.ChannelKindWebhook:
+		err = s.sendWebhook(sendCtx, cfg, env, useProxy, proxyCfg.URL)
 	default:
 		err = fmt.Errorf("unsupported channel kind %d", kind)
 	}
@@ -707,6 +708,295 @@ func (s *Service) sendTelegram(ctx context.Context, cfg Config, content string, 
 	return nil
 }
 
+const webhookSchemaVersion = 1
+
+type feishuPayload struct {
+	Timestamp string     `json:"timestamp,omitempty"` // 签名秒级时间戳字符串（配置加签密钥时填写）
+	Sign      string     `json:"sign,omitempty"`      // 飞书 HMAC-SHA256 Base64 签名（配置加签密钥时填写）
+	MsgType   string     `json:"msg_type"`            // 飞书消息类型，固定 interactive 交互卡片
+	Card      feishuCard `json:"card"`                // 飞书交互卡片主体
+}
+
+type feishuCard struct {
+	Config   feishuCardConfig    `json:"config"`   // 卡片渲染配置
+	Header   feishuCardHeader    `json:"header"`   // 卡片顶部标题栏
+	Elements []feishuCardElement `json:"elements"` // 卡片正文元素列表
+}
+
+type feishuCardConfig struct {
+	WideScreenMode bool `json:"wide_screen_mode"` // 启用宽屏自适应渲染
+}
+
+type feishuCardHeader struct {
+	Title    feishuPlainText `json:"title"`    // 卡片标题对象
+	Template string          `json:"template"` // 标题栏主题色
+}
+
+type feishuPlainText struct {
+	Tag     string `json:"tag"`     // 文本标签，固定 plain_text
+	Content string `json:"content"` // 标题正文
+}
+
+type feishuCardElement struct {
+	Tag     string `json:"tag"`     // 元素类型，固定 markdown
+	Content string `json:"content"` // 剥离企微私有标签后的 Markdown 正文
+}
+
+type feishuResp struct {
+	Code          *int   `json:"code"`          // 飞书新版响应错误码（0 表示成功）
+	Msg           string `json:"msg"`           // 飞书新版响应描述
+	StatusCode    *int   `json:"StatusCode"`    // 飞书旧版自定义机器人响应码（0 表示成功）
+	StatusMessage string `json:"StatusMessage"` // 飞书旧版响应描述
+}
+
+// SignFeishu computes the Feishu custom bot webhook timestamp (Unix seconds) and Base64 HMAC-SHA256 signature.
+// Per Feishu specification, "<timestamp>\n<secret>" is used as the HMAC-SHA256 key over an empty payload.
+// (按飞书自定义机器人加签规范计算秒级时间戳与 Base64 HMAC-SHA256 签名：以 "<timestamp>\n<secret>" 为密钥对空字节计算摘要。)
+func SignFeishu(secret string, now time.Time) (timestamp string, sign string) {
+	timestamp = strconv.FormatInt(now.Unix(), 10)
+	stringToSign := fmt.Sprintf("%s\n%s", timestamp, secret)
+	mac := hmac.New(sha256.New, []byte(stringToSign))
+	_, _ = mac.Write([]byte{})
+	sign = base64.StdEncoding.EncodeToString(mac.Sum(nil))
+	return timestamp, sign
+}
+
+func feishuCardTemplate(env deliveryEnvelope) string {
+	switch env.Event {
+	case "test":
+		return "green"
+	case domain.AlertKindThresholdExceeded.String(), domain.AlertKindSiteError.String():
+		return "red"
+	case domain.AlertKindGroupMissing.String(), "aggregated":
+		return "orange"
+	case domain.AlertKindRatioChanged.String():
+		if len(env.Items) == 1 && env.Items[0].Event.TodayRatioMicros > env.Items[0].Event.BaselineRatioMicros {
+			return "orange"
+		}
+		return "blue"
+	default:
+		return "blue"
+	}
+}
+
+func isRetryableFeishuCode(code int) bool {
+	// Feishu 11232 (bot frequency limit), 9499 (transient server error), and 99991400 (open API throttle) are retryable
+	// (飞书 11232 机器人频控、9499 服务端瞬时错误与 99991400 开放平台限流可退避重试)
+	switch code {
+	case 11232, 9499, 99991400:
+		return true
+	default:
+		return false
+	}
+}
+
+func (s *Service) sendFeishu(ctx context.Context, cfg Config, env deliveryEnvelope, useProxy bool, proxyURL string) error {
+	payload := feishuPayload{
+		MsgType: "interactive",
+		Card: feishuCard{
+			Config: feishuCardConfig{
+				WideScreenMode: true,
+			},
+			Header: feishuCardHeader{
+				Title: feishuPlainText{
+					Tag:     "plain_text",
+					Content: env.Title,
+				},
+				Template: feishuCardTemplate(env),
+			},
+			Elements: []feishuCardElement{
+				{
+					Tag:     "markdown",
+					Content: FormatForFeishu(env.Body),
+				},
+			},
+		},
+	}
+	if cfg.Secret != "" {
+		ts, sign := SignFeishu(cfg.Secret, s.now())
+		payload.Timestamp = ts
+		payload.Sign = sign
+	}
+
+	respBody, status, err := s.postJSON(ctx, cfg.WebhookURL, payload, useProxy, proxyURL)
+	if err != nil {
+		return err
+	}
+	if status != http.StatusOK {
+		return &DeliveryError{
+			Message:   fmt.Sprintf("feishu http %d", status),
+			Retryable: isRetryableHTTPStatus(status),
+		}
+	}
+
+	var parsed feishuResp
+	if uErr := sonic.ConfigStd.Unmarshal(respBody, &parsed); uErr != nil {
+		return &DeliveryError{
+			Message:   "feishu invalid json response",
+			Retryable: false,
+		}
+	}
+	// Require explicit code == 0 or legacy StatusCode == 0 so empty JSON {} never falsely passes as success
+	// (必须显式返回 code == 0 或旧字段 StatusCode == 0，防止空 JSON 对象 {} 被误判成功)
+	if parsed.Code == nil && parsed.StatusCode == nil {
+		return &DeliveryError{
+			Message:   "feishu response missing code",
+			Retryable: false,
+		}
+	}
+	if parsed.Code != nil && *parsed.Code != 0 {
+		return &DeliveryError{
+			Message:   fmt.Sprintf("feishu code=%d msg=%s", *parsed.Code, strings.TrimSpace(parsed.Msg)),
+			Retryable: isRetryableFeishuCode(*parsed.Code),
+		}
+	}
+	if parsed.StatusCode != nil && *parsed.StatusCode != 0 {
+		return &DeliveryError{
+			Message:   fmt.Sprintf("feishu code=%d msg=%s", *parsed.StatusCode, strings.TrimSpace(parsed.StatusMessage)),
+			Retryable: isRetryableFeishuCode(*parsed.StatusCode),
+		}
+	}
+	return nil
+}
+
+type webhookPayload struct {
+	SchemaVersion int                 `json:"schema_version"` // 协议版本号，固定为 1
+	Event         string              `json:"event"`          // 事件类型（ratio_changed / threshold_exceeded / group_missing / group_renamed / site_error / aggregated / test）
+	Lang          string              `json:"lang"`           // 推送语言（zh / en）
+	SentAt        int64               `json:"sent_at"`        // 外发时间戳（Unix 秒）
+	Title         string              `json:"title"`          // 通知标题
+	Summary       string              `json:"summary"`        // 剥离企微私有标签后的 Markdown 摘要
+	Site          *webhookSitePayload `json:"site,omitempty"` // 所属站点信息（测试消息省略）
+	Items         []webhookEventItem  `json:"items"`          // 事件明细数组（测试消息为空数组）
+}
+
+type webhookSitePayload struct {
+	ID       string `json:"id"`       // 监控站点 ID
+	Host     string `json:"host"`     // 站点域名
+	Remark   string `json:"remark"`   // 站点备注名
+	Protocol string `json:"protocol"` // 站点协议（sub2api / newapi）
+}
+
+type webhookEventItem struct {
+	EventID              string             `json:"event_id"`                         // 告警事件 ID
+	Kind                 string             `json:"kind"`                             // 单条告警事件类型
+	GroupKey             string             `json:"group_key"`                        // 分组绑定键
+	GroupName            string             `json:"group_name"`                       // 触发时分组名
+	PreviousName         string             `json:"previous_name"`                    // 原分组名（改名告警有效）
+	BaselineRatioMicros  int64              `json:"baseline_ratio_micros"`            // 对比基线微倍率
+	TodayRatioMicros     int64              `json:"today_ratio_micros"`               // 触发时最新微倍率
+	ThresholdRatioMicros *int64             `json:"threshold_ratio_micros,omitempty"` // 触发超限告警当时生效的上限微倍率
+	DeltaBps             int64              `json:"delta_bps"`                        // 涨跌幅万分比
+	TriggeredAt          int64              `json:"triggered_at"`                     // 触发时间戳（Unix 秒）
+	Candidates           []webhookCandidate `json:"candidates"`                       // 分组消失时的候选新分组列表
+}
+
+type webhookCandidate struct {
+	Name        string `json:"name"`         // 候选分组名称
+	RatioMicros int64  `json:"ratio_micros"` // 候选分组微倍率
+}
+
+// SignWebhook computes the RatioWatch generic JSON Webhook HMAC-SHA256 signature header value
+// formatted as "sha256=<hex>" over "<timestamp>.<rawBody>" using secret as the HMAC key.
+// (按通用 JSON Webhook 规范计算签名头值：以 secret 对 "<timestamp>.<rawBody>" 做 HMAC-SHA256 并返回 "sha256=<hex>"。)
+func SignWebhook(secret, timestamp string, rawBody []byte) string {
+	mac := hmac.New(sha256.New, []byte(secret))
+	_, _ = mac.Write([]byte(timestamp))
+	_, _ = mac.Write([]byte("."))
+	_, _ = mac.Write(rawBody)
+	return "sha256=" + hex.EncodeToString(mac.Sum(nil))
+}
+
+func (s *Service) sendWebhook(ctx context.Context, cfg Config, env deliveryEnvelope, useProxy bool, proxyURL string) error {
+	sentAt := s.now()
+	sentUnix := sentAt.Unix()
+	timestamp := strconv.FormatInt(sentUnix, 10)
+	deliveryID := strings.TrimSpace(env.DeliveryID)
+	if deliveryID == "" {
+		deliveryID = "delivery:" + strconv.FormatInt(sentAt.UnixNano(), 10)
+	}
+
+	var sitePayload *webhookSitePayload
+	if env.Site != nil {
+		sitePayload = &webhookSitePayload{
+			ID:       env.Site.Id,
+			Host:     env.Site.Host,
+			Remark:   env.Site.Remark,
+			Protocol: env.Site.Protocol.String(),
+		}
+	}
+
+	items := make([]webhookEventItem, 0, len(env.Items))
+	for _, item := range env.Items {
+		ev := item.Event
+		var thresholdPtr *int64
+		if ev.ThresholdRatioMicros != nil {
+			v := *ev.ThresholdRatioMicros
+			thresholdPtr = &v
+		}
+		var triggeredAt int64
+		if !ev.TriggeredAt.IsZero() {
+			triggeredAt = ev.TriggeredAt.Unix()
+		}
+		cands := make([]webhookCandidate, 0, len(item.Candidates))
+		for _, c := range item.Candidates {
+			cands = append(cands, webhookCandidate{
+				Name:        c.Name,
+				RatioMicros: c.RatioMicros,
+			})
+		}
+		items = append(items, webhookEventItem{
+			EventID:              ev.Id,
+			Kind:                 ev.Kind.String(),
+			GroupKey:             ev.GroupKey,
+			GroupName:            ev.GroupName,
+			PreviousName:         ev.PreviousName,
+			BaselineRatioMicros:  ev.BaselineRatioMicros,
+			TodayRatioMicros:     ev.TodayRatioMicros,
+			ThresholdRatioMicros: thresholdPtr,
+			DeltaBps:             ev.DeltaBps,
+			TriggeredAt:          triggeredAt,
+			Candidates:           cands,
+		})
+	}
+
+	payload := webhookPayload{
+		SchemaVersion: webhookSchemaVersion,
+		Event:         env.Event,
+		Lang:          string(domain.NormalizeResponseLanguage(string(env.Lang))),
+		SentAt:        sentUnix,
+		Title:         env.Title,
+		Summary:       FormatForWebhookSummary(env.Body),
+		Site:          sitePayload,
+		Items:         items,
+	}
+
+	raw, err := sonic.ConfigStd.Marshal(payload)
+	if err != nil {
+		return fmt.Errorf("marshal webhook payload failed")
+	}
+
+	headers := make(http.Header)
+	headers.Set("X-RatioWatch-Event", env.Event)
+	headers.Set("X-RatioWatch-Timestamp", timestamp)
+	headers.Set("X-RatioWatch-Delivery", deliveryID)
+	if cfg.Secret != "" {
+		headers.Set("X-RatioWatch-Signature", SignWebhook(cfg.Secret, timestamp, raw))
+	}
+
+	_, status, err := s.postRawJSON(ctx, cfg.WebhookURL, raw, headers, useProxy, proxyURL)
+	if err != nil {
+		return err
+	}
+	if status < http.StatusOK || status >= http.StatusMultipleChoices {
+		return &DeliveryError{
+			Message:   fmt.Sprintf("webhook http %d", status),
+			Retryable: isRetryableHTTPStatus(status),
+		}
+	}
+	return nil
+}
+
 var errWebhookRedirectForbidden = errors.New("webhook redirects are forbidden")
 
 func forbidWebhookRedirect(_ *http.Request, _ []*http.Request) error {
@@ -718,9 +1008,18 @@ func (s *Service) postJSON(ctx context.Context, targetURL string, payload any, u
 	if err != nil {
 		return nil, 0, fmt.Errorf("marshal webhook payload failed")
 	}
+	return s.postRawJSON(ctx, targetURL, raw, nil, useProxy, proxyURL)
+}
+
+func (s *Service) postRawJSON(ctx context.Context, targetURL string, raw []byte, extraHeaders http.Header, useProxy bool, proxyURL string) ([]byte, int, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, targetURL, bytes.NewReader(raw))
 	if err != nil {
 		return nil, 0, fmt.Errorf("build outbound request failed")
+	}
+	for k, vals := range extraHeaders {
+		for _, v := range vals {
+			req.Header.Add(k, v)
+		}
 	}
 	req.Header.Set("Content-Type", "application/json; charset=utf-8")
 	req.Header.Set("User-Agent", userAgent)
@@ -798,10 +1097,55 @@ func SafeErrorSummary(err error) string {
 }
 
 func scrubSecrets(msg string, cfg Config, proxyURL string) string {
-	for _, secret := range []string{cfg.WebhookURL, cfg.Secret, cfg.BotToken} {
-		if secret != "" {
-			msg = strings.ReplaceAll(msg, secret, "[redacted]")
+	candidates := make([]string, 0, 8)
+	addCandidate := func(s string) {
+		if s != "" {
+			candidates = append(candidates, s)
 		}
+	}
+
+	addCandidate(cfg.WebhookURL)
+	addCandidate(cfg.Secret)
+	if cfg.Secret != "" {
+		if escaped := url.QueryEscape(cfg.Secret); escaped != cfg.Secret {
+			addCandidate(escaped)
+		}
+	}
+	addCandidate(cfg.BotToken)
+
+	// Also scrub embedded webhook query tokens and long path secrets in case a provider echoes them back
+	// (同时脱敏 Webhook 查询串参数与长路径密钥段，防止第三方错误响应回显局部凭据)
+	if cfg.WebhookURL != "" {
+		if parsed, err := url.Parse(cfg.WebhookURL); err == nil {
+			addCandidate(parsed.RawQuery)
+			for _, vals := range parsed.Query() {
+				for _, v := range vals {
+					if len(v) >= 6 {
+						addCandidate(v)
+						if escaped := url.QueryEscape(v); escaped != v {
+							addCandidate(escaped)
+						}
+					}
+				}
+			}
+			trimmedPath := strings.TrimRight(parsed.Path, "/")
+			if idx := strings.LastIndex(trimmedPath, "/"); idx >= 0 {
+				if lastSeg := trimmedPath[idx+1:]; len(lastSeg) >= 12 {
+					addCandidate(lastSeg)
+				}
+			}
+		}
+	}
+
+	// Sort longest first so full URLs/tokens redact before any shorter substring (按长度降序替换，避免短子串截断长凭据导致残留)
+	slices.SortFunc(candidates, func(a, b string) int {
+		if len(a) != len(b) {
+			return len(b) - len(a)
+		}
+		return strings.Compare(a, b)
+	})
+	for _, secret := range candidates {
+		msg = strings.ReplaceAll(msg, secret, "[redacted]")
 	}
 	if proxyURL != "" {
 		msg = probe.ScrubProxyURL(msg, proxyURL)
