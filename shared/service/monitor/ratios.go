@@ -14,10 +14,22 @@ import (
 )
 
 const (
-	FilterChanged = "changed"
-	FilterUp      = "up"
-	FilterDown    = "down"
-	FilterAll     = "all"
+	FilterChanged  = "changed"
+	FilterUp       = "up"
+	FilterDown     = "down"
+	FilterAll      = "all"
+	FilterExceeded = "exceeded"
+	FilterMissing  = "missing"
+
+	SortByDefault    = "default"
+	SortBySite       = "site"
+	SortByGroup      = "group"
+	SortByTodayRatio = "today_ratio"
+	SortByDeltaBps   = "delta_bps"
+	SortByUpdatedAt  = "updated_at"
+
+	SortDirAsc  = "asc"
+	SortDirDesc = "desc"
 
 	defaultHistoryDays   = 30
 	minHistoryDays       = 7
@@ -165,6 +177,8 @@ func (s *Service) ListTodayRatios(ctx context.Context, userID string, q TodayRat
 		allItems = append(allItems, TodayRatioItem{
 			SiteID:               site.Id,
 			SiteHost:             site.Host,
+			SiteRemark:           site.Remark,
+			SiteMuted:            site.Muted,
 			Protocol:             site.Protocol,
 			RatioPath:            site.RatioPath,
 			IsCustomPath:         site.RatioPath != site.Protocol.DefaultRatioPath(),
@@ -186,7 +200,7 @@ func (s *Service) ListTodayRatios(ctx context.Context, userID string, q TodayRat
 		})
 	}
 
-	counts, pageItems, total, page, pageSize := filterSortAndPaginateTodayRatios(allItems, q.Query, filter, page, pageSize)
+	counts, pageItems, total, page, pageSize := filterSortAndPaginateTodayRatios(allItems, q.Query, filter, q.SortBy, q.SortDir, page, pageSize)
 
 	return &TodayRatiosOutput{
 		BizDate:       todayDate,
@@ -426,15 +440,18 @@ func normalizeTodayRatiosPagination(page, pageSize int) (int, int) {
 	return page, pageSize
 }
 
-// matchesRatioQuery performs case-insensitive substring matching across host, display name, previous name,
-// protocol (including "new api" display form), and custom-path labels ("custom" / "自定义").
-// (大小写不敏感匹配站点域名、分组名、原名、协议及自定义路径标记)
+// matchesRatioQuery performs case-insensitive substring matching across host, site remark, display name,
+// previous name, protocol (including "new api" display form), and custom-path labels ("custom" / "自定义").
+// (大小写不敏感匹配站点域名、站点备注、分组名、原名、协议及自定义路径标记)
 func matchesRatioQuery(item TodayRatioItem, rawQuery string) bool {
 	needle := strings.ToLower(strings.TrimSpace(rawQuery))
 	if needle == "" {
 		return true
 	}
 	if strings.Contains(strings.ToLower(item.SiteHost), needle) {
+		return true
+	}
+	if item.SiteRemark != "" && strings.Contains(strings.ToLower(item.SiteRemark), needle) {
 		return true
 	}
 	if strings.Contains(strings.ToLower(item.DisplayName), needle) {
@@ -455,12 +472,13 @@ func matchesRatioQuery(item TodayRatioItem, rawQuery string) bool {
 	return false
 }
 
-// filterSortAndPaginateTodayRatios computes query-scoped counts before applying direction filter, stable sort,
-// and pagination slicing; out-of-range pages return a non-nil empty slice while preserving total/page/pageSize.
-// (按搜索词过滤并统计全量四态计数，再按方向过滤、稳定排序并分页切片；越界页码返回空切片且保留真实总数)
+// filterSortAndPaginateTodayRatios computes query-scoped counts before applying direction/status filter,
+// server-side stable sort, and pagination slicing; out-of-range pages return a non-nil empty slice
+// while preserving total/page/pageSize.
+// (按搜索词过滤并统计全量各态计数，再按筛选条件过滤、分页前服务端稳定排序并切片；越界页码返回空切片且保留真实总数)
 func filterSortAndPaginateTodayRatios(
 	items []TodayRatioItem,
-	rawQuery, filter string,
+	rawQuery, filter, sortBy, sortDir string,
 	page, pageSize int,
 ) (TodayRatioCounts, []TodayRatioItem, int64, int, int) {
 	page, pageSize = normalizeTodayRatiosPagination(page, pageSize)
@@ -473,6 +491,9 @@ func filterSortAndPaginateTodayRatios(
 			continue
 		}
 		counts.All++
+		if item.ThresholdExceeded {
+			counts.Exceeded++
+		}
 		switch {
 		case item.GroupStatus == domain.GroupStatusMissing:
 			counts.Missing++
@@ -492,7 +513,7 @@ func filterSortAndPaginateTodayRatios(
 		}
 	}
 
-	sortTodayRatioItems(filtered)
+	sortTodayRatioItems(filtered, sortBy, sortDir)
 
 	total := int64(len(filtered))
 	offset := (page - 1) * pageSize
@@ -514,6 +535,10 @@ func matchesRatioFilter(item TodayRatioItem, filter string) bool {
 		return item.GroupStatus == domain.GroupStatusActive && item.Direction == domain.DeltaDirectionUp
 	case FilterDown:
 		return item.GroupStatus == domain.GroupStatusActive && item.Direction == domain.DeltaDirectionDown
+	case FilterExceeded:
+		return item.ThresholdExceeded
+	case FilterMissing:
+		return item.GroupStatus == domain.GroupStatusMissing
 	case FilterChanged:
 		return item.GroupStatus == domain.GroupStatusMissing || item.Direction != domain.DeltaDirectionFlat || item.ThresholdExceeded
 	default:
@@ -521,41 +546,99 @@ func matchesRatioFilter(item TodayRatioItem, filter string) bool {
 	}
 }
 
-// sortTodayRatioItems places missing groups first, then threshold-exceeded items, then largest magnitude moves,
-// then newest updated_at, then deterministic tie-breakers.
-// (稳定排序：缺失分组优先，其次超上限告警项，再按涨跌幅绝对值降序、更新时间降序，最后按域名与分组名兜底)
-func sortTodayRatioItems(items []TodayRatioItem) {
+func normalizeTodaySort(sortBy, sortDir string) (string, bool) {
+	by := strings.ToLower(strings.TrimSpace(sortBy))
+	switch by {
+	case SortBySite, SortByGroup, SortByTodayRatio, SortByDeltaBps, SortByUpdatedAt:
+	default:
+		by = SortByDefault
+	}
+	asc := strings.ToLower(strings.TrimSpace(sortDir)) == SortDirAsc
+	return by, asc
+}
+
+// sortTodayRatioItems applies either the default priority sort (missing -> exceeded -> moved -> abs delta desc)
+// or a stable user-requested column sort with deterministic tie-breakers before pagination.
+// (分页前稳定排序：默认按缺失→超上限→有变化→涨跌幅绝对值降序；指定列时按升降序稳定排序并附确定性兜底键)
+func sortTodayRatioItems(items []TodayRatioItem, sortBy, sortDir string) {
+	by, asc := normalizeTodaySort(sortBy, sortDir)
+	if by == SortByDefault {
+		sort.SliceStable(items, func(i, j int) bool {
+			a, b := items[i], items[j]
+			aMissing := a.GroupStatus == domain.GroupStatusMissing
+			bMissing := b.GroupStatus == domain.GroupStatusMissing
+			if aMissing != bMissing {
+				return aMissing
+			}
+			if a.ThresholdExceeded != b.ThresholdExceeded {
+				return a.ThresholdExceeded
+			}
+			aMoved := a.Direction != domain.DeltaDirectionFlat
+			bMoved := b.Direction != domain.DeltaDirectionFlat
+			if aMoved != bMoved {
+				return aMoved
+			}
+			absA := absInt64(a.DeltaBps)
+			absB := absInt64(b.DeltaBps)
+			if absA != absB {
+				return absA > absB
+			}
+			if !a.UpdatedAt.Equal(b.UpdatedAt) {
+				return a.UpdatedAt.After(b.UpdatedAt)
+			}
+			return compareRatioTieBreaker(a, b)
+		})
+		return
+	}
+
 	sort.SliceStable(items, func(i, j int) bool {
 		a, b := items[i], items[j]
-		aMissing := a.GroupStatus == domain.GroupStatusMissing
-		bMissing := b.GroupStatus == domain.GroupStatusMissing
-		if aMissing != bMissing {
-			return aMissing
+		var cmp int
+		switch by {
+		case SortBySite:
+			cmp = strings.Compare(strings.ToLower(a.SiteHost), strings.ToLower(b.SiteHost))
+		case SortByGroup:
+			cmp = strings.Compare(strings.ToLower(a.DisplayName), strings.ToLower(b.DisplayName))
+		case SortByTodayRatio:
+			cmp = compareInt64(a.TodayRatioMicros, b.TodayRatioMicros)
+		case SortByDeltaBps:
+			cmp = compareInt64(a.DeltaBps, b.DeltaBps)
+		case SortByUpdatedAt:
+			if a.UpdatedAt.Before(b.UpdatedAt) {
+				cmp = -1
+			} else if a.UpdatedAt.After(b.UpdatedAt) {
+				cmp = 1
+			}
 		}
-		if a.ThresholdExceeded != b.ThresholdExceeded {
-			return a.ThresholdExceeded
+		if cmp != 0 {
+			if asc {
+				return cmp < 0
+			}
+			return cmp > 0
 		}
-		aMoved := a.Direction != domain.DeltaDirectionFlat
-		bMoved := b.Direction != domain.DeltaDirectionFlat
-		if aMoved != bMoved {
-			return aMoved
-		}
-		absA := absInt64(a.DeltaBps)
-		absB := absInt64(b.DeltaBps)
-		if absA != absB {
-			return absA > absB
-		}
-		if !a.UpdatedAt.Equal(b.UpdatedAt) {
-			return a.UpdatedAt.After(b.UpdatedAt)
-		}
-		if a.SiteHost != b.SiteHost {
-			return a.SiteHost < b.SiteHost
-		}
-		if a.DisplayName != b.DisplayName {
-			return a.DisplayName < b.DisplayName
-		}
-		return a.GroupKey < b.GroupKey
+		return compareRatioTieBreaker(a, b)
 	})
+}
+
+func compareInt64(a, b int64) int {
+	switch {
+	case a < b:
+		return -1
+	case a > b:
+		return 1
+	default:
+		return 0
+	}
+}
+
+func compareRatioTieBreaker(a, b TodayRatioItem) bool {
+	if a.SiteHost != b.SiteHost {
+		return a.SiteHost < b.SiteHost
+	}
+	if a.DisplayName != b.DisplayName {
+		return a.DisplayName < b.DisplayName
+	}
+	return a.GroupKey < b.GroupKey
 }
 
 // pickRepresentativeDelta picks the single active followed group with the largest magnitude change today

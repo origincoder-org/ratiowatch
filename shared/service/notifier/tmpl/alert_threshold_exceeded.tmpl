@@ -3,6 +3,9 @@
 
 **监控目标**
 - 站点：`{{raw .SiteHost}}`（{{raw (proto .Protocol)}}）
+{{- if .SiteRemark}}
+- 备注：{{raw .SiteRemark}}
+{{- end}}
 - 分组：`{{raw .GroupName}}`{{if .PreviousName}}（原名：{{raw .PreviousName}}）{{end}}
 
 **倍率明细**

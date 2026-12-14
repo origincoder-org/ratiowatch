@@ -119,23 +119,28 @@ func FollowedSite(in monitor.FollowedSiteView) types.FollowedSiteItem {
 	}
 
 	return types.FollowedSiteItem{
-		Id:             in.ID,
-		Host:           in.Host,
-		Protocol:       in.Protocol.String(),
-		RatioPath:      in.RatioPath,
-		IsCustomPath:   in.IsCustomPath,
-		ProxyMode:      in.ProxyMode.String(),
-		Status:         in.Status.String(),
-		FailStreak:     in.FailStreak,
-		LastOkAt:       UnixPtr(in.LastOkAt),
-		LastProbeAt:    UnixPtr(in.LastProbeAt),
-		LastError:      in.LastError,
-		ChannelIds:     channelIDs,
-		FollowedGroups: groups,
-		LatestGroups:   PreviewGroups(in.LatestGroups),
-		RepDeltaBps:    in.RepDeltaBps,
-		RepDirection:   in.RepDirection,
-		MissingCount:   in.MissingCount,
+		Id:                 in.ID,
+		Host:               in.Host,
+		Protocol:           in.Protocol.String(),
+		RatioPath:          in.RatioPath,
+		IsCustomPath:       in.IsCustomPath,
+		ProxyMode:          in.ProxyMode.String(),
+		Status:             in.Status.String(),
+		FailStreak:         in.FailStreak,
+		LastOkAt:           UnixPtr(in.LastOkAt),
+		LastProbeAt:        UnixPtr(in.LastProbeAt),
+		LastError:          in.LastError,
+		ChannelIds:         channelIDs,
+		FollowedGroups:     groups,
+		LatestGroups:       PreviewGroups(in.LatestGroups),
+		RepDeltaBps:        in.RepDeltaBps,
+		RepDirection:       in.RepDirection,
+		MissingCount:       in.MissingCount,
+		Remark:             in.Remark,
+		Muted:              in.Muted,
+		NotifyOnlyIncrease: in.NotifyOnlyIncrease,
+		MinDeltaBps:        in.MinDeltaBps,
+		AggregateAlerts:    in.AggregateAlerts,
 	}
 }
 
@@ -214,6 +219,8 @@ func TodayRatioItems(in []monitor.TodayRatioItem) []types.TodayRatioItem {
 		out = append(out, types.TodayRatioItem{
 			SiteId:               item.SiteID,
 			SiteHost:             item.SiteHost,
+			SiteRemark:           item.SiteRemark,
+			SiteMuted:            item.SiteMuted,
 			Protocol:             item.Protocol.String(),
 			RatioPath:            item.RatioPath,
 			IsCustomPath:         item.IsCustomPath,
@@ -264,16 +271,19 @@ func RatioHistory(in monitor.RatioHistoryView) *types.RatioHistoryResp {
 // Channel maps monitor.ChannelView to types.ChannelItem (转换脱敏报警渠道视图为 API DTO)
 func Channel(in monitor.ChannelView) types.ChannelItem {
 	return types.ChannelItem{
-		Id:            in.ID,
-		Kind:          in.Kind.String(),
-		Name:          in.Name,
-		MaskedTarget:  in.MaskedTarget,
-		HasSecret:     in.HasSecret,
-		Enabled:       in.Enabled,
-		LastTestAt:    UnixPtr(in.LastTestAt),
-		LastTestError: in.LastTestError,
-		CreatedAt:     UnixTime(in.CreatedAt),
-		UpdatedAt:     UnixTime(in.UpdatedAt),
+		Id:                 in.ID,
+		Kind:               in.Kind.String(),
+		Name:               in.Name,
+		MaskedTarget:       in.MaskedTarget,
+		HasSecret:          in.HasSecret,
+		Enabled:            in.Enabled,
+		LastTestAt:         UnixPtr(in.LastTestAt),
+		LastTestError:      in.LastTestError,
+		LastDeliveryAt:     UnixPtr(in.LastDeliveryAt),
+		LastDeliveryStatus: in.LastDeliveryStatus,
+		LastDeliveryError:  in.LastDeliveryError,
+		CreatedAt:          UnixTime(in.CreatedAt),
+		UpdatedAt:          UnixTime(in.UpdatedAt),
 	}
 }
 
@@ -282,6 +292,72 @@ func Channels(in []monitor.ChannelView) []types.ChannelItem {
 	out := make([]types.ChannelItem, 0, len(in))
 	for _, ch := range in {
 		out = append(out, Channel(ch))
+	}
+	return out
+}
+
+// AlertEvents maps monitor.AlertEventView slice to a non-nil API DTO slice (批量转换告警历史与投递明细列表)
+func AlertEvents(in []monitor.AlertEventView) []types.AlertEventItem {
+	out := make([]types.AlertEventItem, 0, len(in))
+	for _, ev := range in {
+		deliveries := make([]types.AlertDeliveryItem, 0, len(ev.Deliveries))
+		for _, d := range ev.Deliveries {
+			deliveries = append(deliveries, types.AlertDeliveryItem{
+				Id:             d.ID,
+				ChannelId:      d.ChannelID,
+				ChannelKind:    d.ChannelKind.String(),
+				ChannelName:    d.ChannelName,
+				MaskedTarget:   d.MaskedTarget,
+				ChannelDeleted: d.ChannelDeleted,
+				Status:         d.Status.String(),
+				Attempts:       d.Attempts,
+				SentAt:         UnixPtr(d.SentAt),
+				LastError:      d.LastError,
+				CreatedAt:      UnixTime(d.CreatedAt),
+			})
+		}
+		siteProto := ""
+		if ev.SiteProtocol.Valid() {
+			siteProto = ev.SiteProtocol.String()
+		}
+		out = append(out, types.AlertEventItem{
+			Id:                   ev.ID,
+			SiteId:               ev.SiteID,
+			SiteHost:             ev.SiteHost,
+			SiteRemark:           ev.SiteRemark,
+			SiteProtocol:         siteProto,
+			BizDate:              ev.BizDate,
+			GroupKey:             ev.GroupKey,
+			Kind:                 ev.Kind.String(),
+			GroupName:            ev.GroupName,
+			PreviousName:         ev.PreviousName,
+			BaselineRatioMicros:  ev.BaselineRatioMicros,
+			TodayRatioMicros:     ev.TodayRatioMicros,
+			ThresholdRatioMicros: ev.ThresholdRatioMicros,
+			DeltaBps:             ev.DeltaBps,
+			HasYesterdayBaseline: ev.HasYesterdayBaseline,
+			TriggeredAt:          UnixTime(ev.TriggeredAt),
+			Deliveries:           deliveries,
+		})
+	}
+	return out
+}
+
+// ProbeLogs maps monitor.ProbeLogView slice to a non-nil API DTO slice (批量转换单站探测日志列表)
+func ProbeLogs(in []monitor.ProbeLogView) []types.ProbeLogItem {
+	out := make([]types.ProbeLogItem, 0, len(in))
+	for _, row := range in {
+		out = append(out, types.ProbeLogItem{
+			Id:            row.ID,
+			SiteId:        row.SiteID,
+			TriggerSource: row.TriggerSource.String(),
+			HttpStatus:    row.HTTPStatus,
+			Success:       row.Success,
+			GroupCount:    row.GroupCount,
+			DurationMs:    row.DurationMs,
+			ErrorMessage:  row.ErrorMessage,
+			CreatedAt:     UnixTime(row.CreatedAt),
+		})
 	}
 	return out
 }

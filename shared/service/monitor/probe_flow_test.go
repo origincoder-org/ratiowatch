@@ -11,8 +11,10 @@ import (
 
 	"github.com/origincoder-org/ratiowatch/shared/bizerr"
 	"github.com/origincoder-org/ratiowatch/shared/domain"
+	"github.com/origincoder-org/ratiowatch/shared/models"
 	"github.com/origincoder-org/ratiowatch/shared/service/notifier"
 	"github.com/redis/go-redis/v9"
+	"gorm.io/gorm"
 )
 
 func TestSendAlertWithRetry(t *testing.T) {
@@ -222,5 +224,235 @@ func TestRateLimitRedisEnforcement(t *testing.T) {
 	}
 	if err := svc.checkTestChannelRateLimit(ctx, userID); !errors.Is(err, bizerr.TooManyRequests) {
 		t.Fatalf("channel test %d should hit TooManyRequests, got %v", testChannelUserLimitPerMin+1, err)
+	}
+}
+
+func TestShouldEmitRatioChangedAlertNoiseRules(t *testing.T) {
+	cases := []struct {
+		name               string
+		notifyOnlyIncrease bool
+		minDeltaBps        int64
+		baselineMicros     int64
+		todayMicros        int64
+		want               bool
+	}{
+		{
+			name:               "flat ratio never emits",
+			notifyOnlyIncrease: false,
+			minDeltaBps:        0,
+			baselineMicros:     1_000_000,
+			todayMicros:        1_000_000,
+			want:               false,
+		},
+		{
+			name:               "notify_only_increase suppresses downward drop",
+			notifyOnlyIncrease: true,
+			minDeltaBps:        0,
+			baselineMicros:     1_000_000,
+			todayMicros:        800_000,
+			want:               false,
+		},
+		{
+			name:               "notify_only_increase allows upward hike",
+			notifyOnlyIncrease: true,
+			minDeltaBps:        0,
+			baselineMicros:     1_000_000,
+			todayMicros:        1_100_000,
+			want:               true,
+		},
+		{
+			name:               "min_delta_bps suppresses small hike below threshold",
+			notifyOnlyIncrease: false,
+			minDeltaBps:        500, // 5%
+			baselineMicros:     1_000_000,
+			todayMicros:        1_049_900, // +499 bps
+			want:               false,
+		},
+		{
+			name:               "min_delta_bps allows hike at exact threshold",
+			notifyOnlyIncrease: false,
+			minDeltaBps:        500,
+			baselineMicros:     1_000_000,
+			todayMicros:        1_050_000, // +500 bps
+			want:               true,
+		},
+		{
+			name:               "min_delta_bps suppresses small drop below threshold",
+			notifyOnlyIncrease: false,
+			minDeltaBps:        500,
+			baselineMicros:     1_000_000,
+			todayMicros:        960_000, // -400 bps
+			want:               false,
+		},
+		{
+			name:               "min_delta_bps allows drop at or above threshold",
+			notifyOnlyIncrease: false,
+			minDeltaBps:        500,
+			baselineMicros:     1_000_000,
+			todayMicros:        950_000, // -500 bps
+			want:               true,
+		},
+		{
+			name:               "0x to non-0x is never suppressed by min_delta_bps or notify_only_increase",
+			notifyOnlyIncrease: true,
+			minDeltaBps:        5000,
+			baselineMicros:     0,
+			todayMicros:        100_000,
+			want:               true,
+		},
+		{
+			name:               "combined filters suppress large drop when notify_only_increase is on",
+			notifyOnlyIncrease: true,
+			minDeltaBps:        500,
+			baselineMicros:     1_000_000,
+			todayMicros:        500_000, // -5000 bps
+			want:               false,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			deltaBps := domain.CalcDeltaBps(tc.baselineMicros, tc.todayMicros)
+			got := shouldEmitRatioChangedAlert(tc.notifyOnlyIncrease, tc.minDeltaBps, tc.baselineMicros, tc.todayMicros, deltaBps)
+			if got != tc.want {
+				t.Fatalf("shouldEmitRatioChangedAlert(onlyInc=%v, minBps=%d, %d->%d, delta=%d) = %v, want %v",
+					tc.notifyOnlyIncrease, tc.minDeltaBps, tc.baselineMicros, tc.todayMicros, deltaBps, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestAlertSkipReasonAndAggregationGates(t *testing.T) {
+	if got := resolveAlertSkipReason(true, true); got != "site muted" {
+		t.Fatalf("muted + notifyEnabled = %q, want 'site muted'", got)
+	}
+	if got := resolveAlertSkipReason(true, false); got != "site muted" {
+		t.Fatalf("muted + !notifyEnabled = %q, want 'site muted'", got)
+	}
+	if got := resolveAlertSkipReason(false, false); got != "notify disabled" {
+		t.Fatalf("unmuted + !notifyEnabled = %q, want 'notify disabled'", got)
+	}
+	if got := resolveAlertSkipReason(false, true); got != "" {
+		t.Fatalf("unmuted + notifyEnabled = %q, want empty", got)
+	}
+
+	if shouldAggregateAlerts(true, 1) {
+		t.Fatalf("single alert should not aggregate")
+	}
+	if !shouldAggregateAlerts(true, 2) {
+		t.Fatalf("two alerts with aggregate_alerts=true must aggregate")
+	}
+	if shouldAggregateAlerts(false, 5) {
+		t.Fatalf("aggregate_alerts=false must never aggregate")
+	}
+}
+
+func TestAssembleAlertEventViewsAndChannelHealth(t *testing.T) {
+	now := time.Date(2026, 12, 15, 10, 0, 0, 0, domain.CST)
+	evID1 := "ev-1"
+	evID2 := "ev-2"
+	thresh := int64(2_000_000)
+
+	events := []models.AlertEvents{
+		{
+			Id:                   evID1,
+			SiteId:               "site-1",
+			BizDate:              "2026-12-15",
+			GroupKey:             "id:1",
+			Kind:                 domain.AlertKindThresholdExceeded,
+			GroupName:            "claude-max",
+			BaselineRatioMicros:  1_000_000,
+			TodayRatioMicros:     2_500_000,
+			ThresholdRatioMicros: &thresh,
+			DeltaBps:             15000,
+			HasYesterdayBaseline: true,
+			TriggeredAt:          now,
+		},
+		{
+			Id:          evID2,
+			SiteId:      "site-1",
+			BizDate:     "2026-12-15",
+			GroupKey:    "id:2",
+			Kind:        domain.AlertKindRatioChanged,
+			GroupName:   "gpt-4o",
+			TriggeredAt: now.Add(-time.Minute),
+		},
+	}
+	deliveries := []models.AlertDeliveries{
+		{
+			Id:           "del-1",
+			AlertEventId: &evID1,
+			ChannelId:    "ch-deleted",
+			ChannelKind:  domain.ChannelKindFeishu,
+			Status:       domain.DeliveryStatusSent,
+			Attempts:     1,
+			SentAt:       &now,
+			CreatedAt:    now,
+		},
+	}
+	sites := []models.MonitoredSites{
+		{
+			Id:       "site-1",
+			Host:     "relay.example.com",
+			Remark:   "主力站",
+			Protocol: domain.SiteProtocolSub2API,
+		},
+	}
+	channels := []models.AlertChannels{
+		{
+			Id:           "ch-deleted",
+			Kind:         domain.ChannelKindFeishu,
+			Name:         "已删飞书群",
+			MaskedTarget: "open.feishu.cn/...abcd",
+			DeletedAt:    gorm.DeletedAt{Time: now, Valid: true},
+		},
+	}
+
+	views := assembleAlertEventViews(events, deliveries, sites, channels)
+	if len(views) != 2 {
+		t.Fatalf("len(views) = %d, want 2", len(views))
+	}
+	if views[0].SiteHost != "relay.example.com" || views[0].SiteRemark != "主力站" || views[0].ThresholdRatioMicros != thresh {
+		t.Fatalf("unexpected views[0]: %+v", views[0])
+	}
+	if len(views[0].Deliveries) != 1 || views[0].Deliveries[0].ChannelName != "已删飞书群" || !views[0].Deliveries[0].ChannelDeleted {
+		t.Fatalf("deleted channel metadata not preserved: %+v", views[0].Deliveries)
+	}
+	if views[1].Deliveries == nil || len(views[1].Deliveries) != 0 {
+		t.Fatalf("expected non-nil empty deliveries slice on views[1], got %#v", views[1].Deliveries)
+	}
+
+	// Verify channel health enrichment (校验渠道近期投递健康态装配)
+	chRows := []models.AlertChannels{
+		{Id: "ch-1", Kind: domain.ChannelKindWecom, Name: "WeCom"},
+		{Id: "ch-2", Kind: domain.ChannelKindWebhook, Name: "Hook"},
+	}
+	latest := []models.AlertDeliveries{
+		{
+			Id:        "d-latest",
+			ChannelId: "ch-1",
+			Status:    domain.DeliveryStatusFailed,
+			LastError: "wecom http 503",
+			CreatedAt: now,
+			UpdatedAt: now.Add(5 * time.Second),
+		},
+	}
+	chViews := buildChannelViews(chRows, latest)
+	if len(chViews) != 2 {
+		t.Fatalf("len(chViews) = %d, want 2", len(chViews))
+	}
+	if chViews[0].LastDeliveryStatus != "failed" || chViews[0].LastDeliveryError != "wecom http 503" || chViews[0].LastDeliveryAt == nil {
+		t.Fatalf("unexpected chViews[0] health: %+v", chViews[0])
+	}
+	if chViews[1].LastDeliveryStatus != "" || chViews[1].LastDeliveryAt != nil {
+		t.Fatalf("expected empty health on chViews[1], got %+v", chViews[1])
+	}
+
+	// Verify site remark validation (校验站点备注 64 字符上限)
+	if got, err := normalizeSiteRemark("  主力站点  "); err != nil || got != "主力站点" {
+		t.Fatalf("normalizeSiteRemark valid = (%q, %v)", got, err)
+	}
+	if _, err := normalizeSiteRemark(strings.Repeat("备", 65)); !errors.Is(err, bizerr.FieldTooLong) {
+		t.Fatalf("normalizeSiteRemark 65 runes = %v, want FieldTooLong", err)
 	}
 }

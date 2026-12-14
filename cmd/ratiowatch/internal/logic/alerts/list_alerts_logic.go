@@ -3,10 +3,13 @@ package alerts
 import (
 	"context"
 
+	"github.com/origincoder-org/ratiowatch/cmd/ratiowatch/internal/pkg/apperr"
+	"github.com/origincoder-org/ratiowatch/cmd/ratiowatch/internal/pkg/dto"
 	"github.com/origincoder-org/ratiowatch/cmd/ratiowatch/internal/svc"
 	"github.com/origincoder-org/ratiowatch/cmd/ratiowatch/internal/types"
-
 	"github.com/origincoder-org/ratiowatch/shared/bizerr"
+	"github.com/origincoder-org/ratiowatch/shared/request"
+	"github.com/origincoder-org/ratiowatch/shared/service/monitor"
 	"github.com/zeromicro/go-zero/core/logx"
 )
 
@@ -26,5 +29,24 @@ func NewListAlertsLogic(ctx context.Context, svcCtx *svc.ServiceContext) *ListAl
 }
 
 func (l *ListAlertsLogic) ListAlerts(req *types.ListAlertsReq) (resp *types.ListAlertsResp, err error) {
-	return nil, bizerr.NotImplemented // Not implemented yet (尚未实现)
+	actor, ok := request.ActorFrom(l.ctx)
+	if !ok || actor.UserID == "" {
+		return nil, apperr.Reject(l.Logger, bizerr.Unauthorized, "list alerts: missing actor")
+	}
+	out, err := l.svcCtx.Monitor.ListAlerts(l.ctx, actor.UserID, monitor.ListAlertsQuery{
+		SiteID:         req.SiteId,
+		Kind:           req.Kind,
+		DeliveryStatus: req.DeliveryStatus,
+		Page:           req.Page,
+		PageSize:       req.PageSize,
+	})
+	if err != nil {
+		return nil, apperr.Client(l.Logger, err, "list alerts site=%s kind=%s status=%s user=%s", req.SiteId, req.Kind, req.DeliveryStatus, actor.UserID)
+	}
+	return &types.ListAlertsResp{
+		Items:    dto.AlertEvents(out.Items),
+		Total:    out.Total,
+		Page:     out.Page,
+		PageSize: out.PageSize,
+	}, nil
 }

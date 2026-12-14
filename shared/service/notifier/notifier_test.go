@@ -282,3 +282,269 @@ func TestDeliverySSRFBlockedNotRetryable(t *testing.T) {
 		t.Fatalf("SSRF blocked delivery error must not be retryable, got err=%v", sendErr)
 	}
 }
+
+func TestLocalizedTemplatesRemarkAndAggregation(t *testing.T) {
+	now := time.Date(2026, 12, 15, 2, 0, 0, 0, time.UTC) // 10:00:00 CST
+
+	t.Run("zh templates include site remark when present", func(t *testing.T) {
+		rc, err := RenderRatioChangedLang(domain.ResponseChinese, RatioChangedData{
+			SiteHost:             "relay.example.com",
+			SiteRemark:           "主力中转站",
+			Protocol:             domain.SiteProtocolSub2API.String(),
+			GroupName:            "claude-max",
+			HasYesterdayBaseline: true,
+			BaselineMicros:       1_000_000,
+			TodayMicros:          1_500_000,
+			DeltaBps:             5000,
+			DirectionLabel:       DirectionLabel(domain.ResponseChinese, domain.DeltaDirectionUp),
+			IsUp:                 true,
+			NotificationTime:     now,
+		})
+		if err != nil {
+			t.Fatalf("RenderRatioChangedLang(zh): %v", err)
+		}
+		for _, want := range []string{"主力中转站", "分组倍率上涨提醒", "+50%", "relay.example.com"} {
+			if !strings.Contains(rc, want) {
+				t.Fatalf("zh ratio_changed missing %q:\n%s", want, rc)
+			}
+		}
+
+		agg, err := RenderAggregatedAlertsLang(domain.ResponseChinese, AggregatedAlertData{
+			SiteHost:   "relay.example.com",
+			SiteRemark: "主力中转站",
+			Protocol:   domain.SiteProtocolSub2API.String(),
+			Items: []AggregatedAlertItem{
+				{
+					Kind:            domain.AlertKindThresholdExceeded.String(),
+					GroupName:       "claude-max",
+					BaselineMicros:  1_000_000,
+					TodayMicros:     2_500_000,
+					ThresholdMicros: 2_000_000,
+					ExceedMicros:    500_000,
+				},
+				{
+					Kind:           domain.AlertKindRatioChanged.String(),
+					GroupName:      "gpt-4o",
+					BaselineMicros: 1_000_000,
+					TodayMicros:    1_200_000,
+					DeltaBps:       2000,
+					IsUp:           true,
+				},
+			},
+			NotificationTime: now,
+		})
+		if err != nil {
+			t.Fatalf("RenderAggregatedAlertsLang(zh): %v", err)
+		}
+		for _, want := range []string{"站点单轮告警汇总（共 2 条）", "主力中转站", "claude-max", "gpt-4o", "+20%"} {
+			if !strings.Contains(agg, want) {
+				t.Fatalf("zh aggregated missing %q:\n%s", want, agg)
+			}
+		}
+	})
+
+	t.Run("all 7 English templates render cleanly with remark and formatters", func(t *testing.T) {
+		outputs := make([]string, 0, 7)
+
+		s1, err := RenderRatioChangedLang(domain.ResponseEnglish, RatioChangedData{
+			SiteHost:             "relay.example.com",
+			SiteRemark:           "Primary Relay",
+			Protocol:             domain.SiteProtocolSub2API.String(),
+			GroupName:            "claude-max",
+			HasYesterdayBaseline: true,
+			BaselineMicros:       1_000_000,
+			TodayMicros:          1_250_000,
+			DeltaBps:             2500,
+			DirectionLabel:       DirectionLabel(domain.ResponseEnglish, domain.DeltaDirectionUp),
+			IsUp:                 true,
+			NotificationTime:     now,
+		})
+		if err != nil || !strings.Contains(s1, "Group Ratio Increased") || !strings.Contains(s1, "Primary Relay") {
+			t.Fatalf("en ratio_changed failed: err=%v out=%s", err, s1)
+		}
+		outputs = append(outputs, s1)
+
+		s2, err := RenderThresholdExceededLang(domain.ResponseEnglish, ThresholdExceededData{
+			SiteHost:             "relay.example.com",
+			SiteRemark:           "Primary Relay",
+			Protocol:             domain.SiteProtocolSub2API.String(),
+			GroupName:            "claude-max",
+			HasYesterdayBaseline: true,
+			BaselineMicros:       1_000_000,
+			TodayMicros:          2_500_000,
+			ThresholdMicros:      2_000_000,
+			ExceedMicros:         500_000,
+			DeltaBps:             15000,
+			DirectionLabel:       DirectionLabel(domain.ResponseEnglish, domain.DeltaDirectionUp),
+			HasBaselineChange:    true,
+			NotificationTime:     now,
+		})
+		if err != nil || !strings.Contains(s2, "Group Ratio Exceeded Threshold") || !strings.Contains(s2, "Primary Relay") {
+			t.Fatalf("en threshold_exceeded failed: err=%v out=%s", err, s2)
+		}
+		outputs = append(outputs, s2)
+
+		s3, err := RenderGroupRenamedLang(domain.ResponseEnglish, GroupRenamedData{
+			SiteHost:         "relay.example.com",
+			SiteRemark:       "Primary Relay",
+			Protocol:         domain.SiteProtocolSub2API.String(),
+			PreviousName:     "old-claude",
+			GroupName:        "new-claude",
+			TodayMicros:      1_200_000,
+			NotificationTime: now,
+		})
+		if err != nil || !strings.Contains(s3, "Followed Group Renamed") || !strings.Contains(s3, "old-claude") {
+			t.Fatalf("en group_renamed failed: err=%v out=%s", err, s3)
+		}
+		outputs = append(outputs, s3)
+
+		s4, err := RenderGroupMissingLang(domain.ResponseEnglish, GroupMissingData{
+			SiteHost:         "relay.example.com",
+			SiteRemark:       "Primary Relay",
+			Protocol:         domain.SiteProtocolNewAPI.String(),
+			GroupName:        "vip-group",
+			Candidates:       []CandidateData{{Name: "svip-group", RatioMicros: 1_500_000}},
+			NotificationTime: now,
+		})
+		if err != nil || !strings.Contains(s4, "Followed Group Missing or Renamed") || !strings.Contains(s4, "svip-group") {
+			t.Fatalf("en group_missing failed: err=%v out=%s", err, s4)
+		}
+		outputs = append(outputs, s4)
+
+		s5, err := RenderSiteErrorLang(domain.ResponseEnglish, SiteErrorData{
+			SiteHost:         "relay.example.com",
+			SiteRemark:       "Primary Relay",
+			Protocol:         domain.SiteProtocolSub2API.String(),
+			RatioPath:        "/api/v1/model-plaza",
+			FailStreak:       3,
+			LastError:        "upstream http 502",
+			NotificationTime: now,
+		})
+		if err != nil || !strings.Contains(s5, "Site Probe Failed Consecutively") || !strings.Contains(s5, "Primary Relay") {
+			t.Fatalf("en site_error failed: err=%v out=%s", err, s5)
+		}
+		outputs = append(outputs, s5)
+
+		s6, err := RenderTestAlertLang(domain.ResponseEnglish, TestAlertData{
+			ChannelName:      "Ops Bot",
+			ChannelKindLabel: ChannelKindLabel(domain.ResponseEnglish, domain.ChannelKindFeishu),
+			NotificationTime: now,
+		})
+		if err != nil || !strings.Contains(s6, "Alert Channel Test Succeeded") || !strings.Contains(s6, "Feishu") {
+			t.Fatalf("en test_alert failed: err=%v out=%s", err, s6)
+		}
+		outputs = append(outputs, s6)
+
+		s7, err := RenderAggregatedAlertsLang(domain.ResponseEnglish, AggregatedAlertData{
+			SiteHost:   "relay.example.com",
+			SiteRemark: "Primary Relay",
+			Protocol:   domain.SiteProtocolNewAPI.String(),
+			Items: []AggregatedAlertItem{
+				{
+					Kind:           domain.AlertKindRatioChanged.String(),
+					GroupName:      "claude-max",
+					BaselineMicros: 1_000_000,
+					TodayMicros:    1_300_000,
+					DeltaBps:       3000,
+					IsUp:           true,
+				},
+				{
+					Kind:          domain.AlertKindGroupMissing.String(),
+					GroupName:     "old-group",
+					CandidateHint: "new-group",
+				},
+			},
+			NotificationTime: now,
+		})
+		if err != nil || !strings.Contains(s7, "Site Alert Summary (2 alerts)") || !strings.Contains(s7, "Primary Relay") {
+			t.Fatalf("en aggregated failed: err=%v out=%s", err, s7)
+		}
+		outputs = append(outputs, s7)
+
+		for idx, out := range outputs {
+			ding := FormatForDingTalk(out)
+			if strings.Contains(ding, "<font") || strings.Contains(ding, "</font>") {
+				t.Fatalf("template #%d FormatForDingTalk leaked font tag:\n%s", idx+1, ding)
+			}
+			tg := FormatForTelegram(out)
+			if strings.Contains(tg, "<font") {
+				t.Fatalf("template #%d FormatForTelegram leaked font tag:\n%s", idx+1, tg)
+			}
+		}
+	})
+}
+
+func TestSendAggregatedAlertsWithLangSendsSingleRequest(t *testing.T) {
+	var (
+		callCount int
+		lastBody  string
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		callCount++
+		buf := make([]byte, 8192)
+		n, _ := r.Body.Read(buf)
+		lastBody = string(buf[:n])
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"errcode":0,"errmsg":"ok"}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	kr := testNotifierKeyring(t)
+	svc := New(kr, WithHTTPClientForTest(srv.Client()))
+	cipher, err := svc.SealConfig("ch-agg", domain.ChannelKindWecom, Config{WebhookURL: srv.URL + "/hook"})
+	if err != nil {
+		t.Fatalf("SealConfig: %v", err)
+	}
+	ch := models.AlertChannels{
+		Id:           "ch-agg",
+		Kind:         domain.ChannelKindWecom,
+		Name:         "Ops",
+		ConfigCipher: cipher,
+	}
+	site := models.MonitoredSites{
+		Id:       "site-1",
+		Host:     "relay.example.com",
+		Remark:   "Prod Relay",
+		Protocol: domain.SiteProtocolSub2API,
+	}
+	now := time.Now()
+	items := []AlertPayloadItem{
+		{
+			Event: models.AlertEvents{
+				Id:                  "ev-1",
+				SiteId:              "site-1",
+				Kind:                domain.AlertKindRatioChanged,
+				GroupName:           "claude-max",
+				BaselineRatioMicros: 1_000_000,
+				TodayRatioMicros:    1_300_000,
+				DeltaBps:            3000,
+				TriggeredAt:         now,
+			},
+		},
+		{
+			Event: models.AlertEvents{
+				Id:                  "ev-2",
+				SiteId:              "site-1",
+				Kind:                domain.AlertKindRatioChanged,
+				GroupName:           "gpt-4o",
+				BaselineRatioMicros: 1_000_000,
+				TodayRatioMicros:    800_000,
+				DeltaBps:            -2000,
+				TriggeredAt:         now,
+			},
+		},
+	}
+
+	if err := svc.SendAggregatedAlertsWithLang(context.Background(), ch, site, items, domain.ResponseEnglish); err != nil {
+		t.Fatalf("SendAggregatedAlertsWithLang: %v", err)
+	}
+	if callCount != 1 {
+		t.Fatalf("outbound HTTP call count = %d, want 1", callCount)
+	}
+	for _, want := range []string{"Site Alert Summary (2 alerts)", "Prod Relay", "claude-max", "gpt-4o"} {
+		if !strings.Contains(lastBody, want) {
+			t.Fatalf("aggregated payload missing %q:\n%s", want, lastBody)
+		}
+	}
+}

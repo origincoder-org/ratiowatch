@@ -1,0 +1,17 @@
+### 🚨 <font color="warning">Group Ratio Exceeded Threshold</font>
+> **{{raw .GroupName}}** · `{{ratio .BaselineMicros}}×` → **<font color="warning">{{ratio .TodayMicros}}×</font>** ({{if .HasBaselineChange}}{{if .DirectionLabel}}{{raw .DirectionLabel}} {{end}}{{if .DeltaText}}{{raw .DeltaText}}{{else}}{{delta .DeltaBps}}{{end}}{{else}}Flat vs baseline{{end}} · Over cap +{{ratio .ExceedMicros}}×)
+
+**Target**
+- Site: `{{raw .SiteHost}}` ({{raw (proto .Protocol)}})
+{{- if .SiteRemark}}
+- Remark: {{raw .SiteRemark}}
+{{- end}}
+- Group: `{{raw .GroupName}}`{{if .PreviousName}} (Previously: {{raw .PreviousName}}){{end}}
+
+**Ratio Details**
+- {{if .HasYesterdayBaseline}}Yesterday Baseline{{else}}First-Day Baseline{{end}}: `{{ratio .BaselineMicros}}×`
+- Latest Today: **<font color="warning">{{ratio .TodayMicros}}×</font>** ({{if .HasBaselineChange}}{{if .DirectionLabel}}{{raw .DirectionLabel}} {{end}}{{if .DeltaText}}{{raw .DeltaText}}{{else}}{{delta .DeltaBps}}{{end}}{{else}}Flat vs baseline{{end}})
+- Upper Threshold: `{{ratio .ThresholdMicros}}×` (Over by +{{ratio .ExceedMicros}}×)
+
+> 💡 Review call costs or switch to a backup group; identical ratios will not re-alert until it drops back to {{ratio .ThresholdMicros}}× or below.
+> <font color="comment">RatioWatch · {{whenEn .NotificationTime}} CST</font>

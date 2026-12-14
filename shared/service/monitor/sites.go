@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/bytedance/sonic"
 	"github.com/origincoder-org/ratiowatch/shared/bizerr"
@@ -18,6 +19,8 @@ import (
 	"github.com/zeromicro/go-zero/core/logx"
 	"gorm.io/gorm"
 )
+
+const maxSiteRemarkRunes = 64
 
 type selectedGroup struct {
 	group                probe.Group
@@ -189,6 +192,30 @@ func (s *Service) CreateFollow(ctx context.Context, userID string, in CreateFoll
 	if err := validateGroupThresholds(in.Groups); err != nil {
 		return nil, err
 	}
+	remark, err := normalizeSiteRemark(in.Remark)
+	if err != nil {
+		return nil, err
+	}
+	muted := false
+	if in.Muted != nil {
+		muted = *in.Muted
+	}
+	notifyOnlyIncrease := false
+	if in.NotifyOnlyIncrease != nil {
+		notifyOnlyIncrease = *in.NotifyOnlyIncrease
+	}
+	minDeltaBps := int64(0)
+	if in.MinDeltaBps != nil {
+		v, ok := domain.NormalizeMinDeltaBps(*in.MinDeltaBps)
+		if !ok {
+			return nil, fmt.Errorf("%w: min_delta_bps %d out of range", bizerr.InvalidField("min_delta_bps"), *in.MinDeltaBps)
+		}
+		minDeltaBps = v
+	}
+	aggregateAlerts := true
+	if in.AggregateAlerts != nil {
+		aggregateAlerts = *in.AggregateAlerts
+	}
 
 	channelIDs, err := s.validateChannelIDs(ctx, userID, in.ChannelIDs)
 	if err != nil {
@@ -268,19 +295,24 @@ func (s *Service) CreateFollow(ctx context.Context, userID string, in CreateFoll
 		}
 
 		site, err := sitesModel.ReviveOrInsert(ctx, &models.MonitoredSites{
-			UserId:           userID,
-			SiteKey:          models.BuildSiteKey(userID, normHost, normPath),
-			Host:             normHost,
-			Protocol:         proto,
-			ProxyMode:        proxyMode,
-			RatioPath:        normPath,
-			ChannelIds:       channelIDsJSON,
-			Status:           domain.SiteStatusActive,
-			FailStreak:       0,
-			LastOkAt:         &now,
-			LastProbeAt:      &now,
-			LastError:        "",
-			LatestGroupsJson: latestJSON,
+			UserId:             userID,
+			SiteKey:            models.BuildSiteKey(userID, normHost, normPath),
+			Host:               normHost,
+			Protocol:           proto,
+			ProxyMode:          proxyMode,
+			RatioPath:          normPath,
+			ChannelIds:         channelIDsJSON,
+			Remark:             remark,
+			Muted:              muted,
+			NotifyOnlyIncrease: notifyOnlyIncrease,
+			MinDeltaBps:        minDeltaBps,
+			AggregateAlerts:    aggregateAlerts,
+			Status:             domain.SiteStatusActive,
+			FailStreak:         0,
+			LastOkAt:           &now,
+			LastProbeAt:        &now,
+			LastError:          "",
+			LatestGroupsJson:   latestJSON,
 		})
 		if err != nil {
 			if errors.Is(err, models.ErrAlreadyExists) || models.IsDuplicate(err) {
@@ -416,6 +448,23 @@ func (s *Service) UpdateFollow(ctx context.Context, userID, id string, in Update
 		channelIDsJSON = &encoded
 	}
 
+	var normRemark *string
+	if in.Remark != nil {
+		trimmed, rErr := normalizeSiteRemark(*in.Remark)
+		if rErr != nil {
+			return nil, rErr
+		}
+		normRemark = &trimmed
+	}
+	var normMinDeltaBps *int64
+	if in.MinDeltaBps != nil {
+		v, ok := domain.NormalizeMinDeltaBps(*in.MinDeltaBps)
+		if !ok {
+			return nil, fmt.Errorf("%w: min_delta_bps %d out of range", bizerr.InvalidField("min_delta_bps"), *in.MinDeltaBps)
+		}
+		normMinDeltaBps = &v
+	}
+
 	var probeRes *probe.Result
 	var latestJSON string
 	if endpointChanged {
@@ -443,7 +492,12 @@ func (s *Service) UpdateFollow(ctx context.Context, userID, id string, in Update
 		}
 
 		fields := models.MonitoredSiteConfigUpdate{
-			ChannelIds: channelIDsJSON,
+			ChannelIds:         channelIDsJSON,
+			Remark:             normRemark,
+			Muted:              in.Muted,
+			NotifyOnlyIncrease: in.NotifyOnlyIncrease,
+			MinDeltaBps:        normMinDeltaBps,
+			AggregateAlerts:    in.AggregateAlerts,
 		}
 		if targetProto != liveSite.Protocol {
 			fields.Protocol = &targetProto
@@ -996,24 +1050,37 @@ func buildFollowedSiteView(
 	repDelta, repDir := pickRepresentativeDelta(groupViews)
 
 	return FollowedSiteView{
-		ID:             site.Id,
-		Host:           site.Host,
-		Protocol:       site.Protocol,
-		RatioPath:      site.RatioPath,
-		IsCustomPath:   site.RatioPath != site.Protocol.DefaultRatioPath(),
-		ProxyMode:      effectiveProxyMode(site.ProxyMode),
-		Status:         site.Status,
-		FailStreak:     site.FailStreak,
-		LastOkAt:       site.LastOkAt,
-		LastProbeAt:    site.LastProbeAt,
-		LastError:      site.LastError,
-		ChannelIDs:     channelIDs,
-		FollowedGroups: groupViews,
-		LatestGroups:   latestGroups,
-		RepDeltaBps:    repDelta,
-		RepDirection:   repDir,
-		MissingCount:   missingCount,
+		ID:                 site.Id,
+		Host:               site.Host,
+		Protocol:           site.Protocol,
+		RatioPath:          site.RatioPath,
+		IsCustomPath:       site.RatioPath != site.Protocol.DefaultRatioPath(),
+		ProxyMode:          effectiveProxyMode(site.ProxyMode),
+		Status:             site.Status,
+		FailStreak:         site.FailStreak,
+		LastOkAt:           site.LastOkAt,
+		LastProbeAt:        site.LastProbeAt,
+		LastError:          site.LastError,
+		ChannelIDs:         channelIDs,
+		FollowedGroups:     groupViews,
+		LatestGroups:       latestGroups,
+		RepDeltaBps:        repDelta,
+		RepDirection:       repDir,
+		MissingCount:       missingCount,
+		Remark:             site.Remark,
+		Muted:              site.Muted,
+		NotifyOnlyIncrease: site.NotifyOnlyIncrease,
+		MinDeltaBps:        site.MinDeltaBps,
+		AggregateAlerts:    site.AggregateAlerts,
 	}
+}
+
+func normalizeSiteRemark(raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if utf8.RuneCountInString(trimmed) > maxSiteRemarkRunes {
+		return "", fmt.Errorf("%w: remark exceeds %d runes", bizerr.InvalidFieldTooLong("remark", "64"), maxSiteRemarkRunes)
+	}
+	return trimmed, nil
 }
 
 func evalThreshold(status domain.GroupStatus, threshold *int64, ratioMicros int64) (int64, bool) {

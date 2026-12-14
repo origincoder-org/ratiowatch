@@ -1,0 +1,26 @@
+### 📦 <font color="warning">Site Alert Summary ({{len .Items}} alerts)</font>
+> Site `{{raw .SiteHost}}`{{if .SiteRemark}} ({{raw .SiteRemark}}){{end}} triggered **{{len .Items}}** alerts in this probe round.
+
+**Target**
+- Site: `{{raw .SiteHost}}` ({{raw (proto .Protocol)}})
+{{- if .SiteRemark}}
+- Remark: {{raw .SiteRemark}}
+{{- end}}
+
+**Alert Items**
+{{- range .Items}}
+{{- if eq .Kind "threshold_exceeded"}}
+- 🚨 **Threshold Exceeded** · `{{raw .GroupName}}`: `{{ratio .BaselineMicros}}×` → **<font color="warning">{{ratio .TodayMicros}}×</font>** (cap `{{ratio .ThresholdMicros}}×`, over +{{ratio .ExceedMicros}}×)
+{{- else if eq .Kind "ratio_changed"}}
+- {{if .IsUp}}📈 **Increased**{{else if .IsDown}}📉 **Decreased**{{else}}📊 **Changed**{{end}} · `{{raw .GroupName}}`: `{{ratio .BaselineMicros}}×` → **<font color="{{if .IsUp}}warning{{else}}info{{end}}">{{ratio .TodayMicros}}×</font>** ({{if .DeltaText}}{{raw .DeltaText}}{{else}}{{delta .DeltaBps}}{{end}})
+{{- else if eq .Kind "group_renamed"}}
+- 🏷️ **Renamed** · `{{raw .PreviousName}}` → **{{raw .GroupName}}** (current `{{ratio .TodayMicros}}×`)
+{{- else if eq .Kind "group_missing"}}
+- ⚠️ **Missing** · `{{raw .GroupName}}`{{if .CandidateHint}} (candidates: {{raw .CandidateHint}}){{end}}
+{{- else}}
+- 🚨 **Site Error** · `{{raw .GroupName}}`
+{{- end}}
+{{- end}}
+
+> 💡 Open the RatioWatch console to inspect full alert history and per-channel delivery records.
+> <font color="comment">RatioWatch · {{whenEn .NotificationTime}} CST</font>

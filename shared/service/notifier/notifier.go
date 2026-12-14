@@ -26,21 +26,32 @@ import (
 )
 
 const (
-	defaultSendTimeout     = 10 * time.Second
-	defaultTelegramBase    = "https://api.telegram.org"
-	telegramParseModeHTML  = "HTML"
-	maxProviderBodyBytes   = 64 * 1024
-	maxSafeErrSummaryLen   = 240
-	userAgent              = "RatioWatchBot/1.0"
-	ratioChangedTitle      = "[倍率监控服务 RatioWatch] 分组倍率发生变动"
-	ratioChangedUpTitle    = "[倍率监控服务 RatioWatch] 分组倍率上涨提醒"
-	ratioChangedDownTitle  = "[倍率监控服务 RatioWatch] 分组倍率下调提醒"
-	thresholdExceededTitle = "[倍率监控服务 RatioWatch] 分组倍率超过设定上限"
-	groupRenamedTitle      = "[倍率监控服务 RatioWatch] 已关注分组名称已同步变更"
-	groupMissingSub2Title  = "[倍率监控服务 RatioWatch] 已关注分组已被站长下架"
-	groupMissingNewTitle   = "[倍率监控服务 RatioWatch] 已关注分组下架或改名"
-	siteErrorTitle         = "[倍率监控服务 RatioWatch] 站点探测连续失败"
-	testAlertTitle         = "[倍率监控服务 RatioWatch] 报警渠道连通性测试成功"
+	defaultSendTimeout       = 10 * time.Second
+	defaultTelegramBase      = "https://api.telegram.org"
+	telegramParseModeHTML    = "HTML"
+	maxProviderBodyBytes     = 64 * 1024
+	maxSafeErrSummaryLen     = 240
+	userAgent                = "RatioWatchBot/1.0"
+	ratioChangedTitle        = "[倍率监控服务 RatioWatch] 分组倍率发生变动"
+	ratioChangedUpTitle      = "[倍率监控服务 RatioWatch] 分组倍率上涨提醒"
+	ratioChangedDownTitle    = "[倍率监控服务 RatioWatch] 分组倍率下调提醒"
+	thresholdExceededTitle   = "[倍率监控服务 RatioWatch] 分组倍率超过设定上限"
+	groupRenamedTitle        = "[倍率监控服务 RatioWatch] 已关注分组名称已同步变更"
+	groupMissingSub2Title    = "[倍率监控服务 RatioWatch] 已关注分组已被站长下架"
+	groupMissingNewTitle     = "[倍率监控服务 RatioWatch] 已关注分组下架或改名"
+	siteErrorTitle           = "[倍率监控服务 RatioWatch] 站点探测连续失败"
+	testAlertTitle           = "[倍率监控服务 RatioWatch] 报警渠道连通性测试成功"
+	aggregatedAlertsTitle    = "[倍率监控服务 RatioWatch] 站点单轮告警汇总"
+	ratioChangedTitleEn      = "[RatioWatch] Group Ratio Changed"
+	ratioChangedUpTitleEn    = "[RatioWatch] Group Ratio Increased"
+	ratioChangedDownTitleEn  = "[RatioWatch] Group Ratio Decreased"
+	thresholdExceededTitleEn = "[RatioWatch] Group Ratio Exceeded Threshold"
+	groupRenamedTitleEn      = "[RatioWatch] Followed Group Renamed"
+	groupMissingSub2TitleEn  = "[RatioWatch] Followed Group Delisted"
+	groupMissingNewTitleEn   = "[RatioWatch] Followed Group Missing or Renamed"
+	siteErrorTitleEn         = "[RatioWatch] Site Probe Failed Consecutively"
+	testAlertTitleEn         = "[RatioWatch] Alert Channel Test Succeeded"
+	aggregatedAlertsTitleEn  = "[RatioWatch] Site Alert Summary"
 )
 
 // DeliveryError wraps a sanitized outbound notification error with transient retry classification
@@ -84,6 +95,27 @@ type ProxySettingsProvider = probe.ProxySettingsProvider
 type CandidateSummary struct {
 	Name        string
 	RatioMicros int64
+}
+
+// AlertPayloadItem bundles one persisted alert event with its optional missing-group candidates
+// for single-event, aggregated, and generic JSON Webhook outbound payloads.
+// (单条告警事件及可选分组消失候选摘要，供单发、同轮聚合与通用 JSON Webhook 外发复用。)
+type AlertPayloadItem struct {
+	Event      models.AlertEvents
+	Candidates []CandidateSummary
+}
+
+// deliveryEnvelope carries both rendered text/title and structured metadata through deliver()
+// so text-based bots and structured JSON webhooks share one dispatch pipeline.
+// (统一封装渲染后的标题正文与结构化事件元数据，使文本类机器人与结构化 JSON Webhook 共用一条外发管线。)
+type deliveryEnvelope struct {
+	Event      string
+	Lang       domain.ResponseLanguage
+	DeliveryID string
+	Title      string
+	Body       string
+	Site       *models.MonitoredSites
+	Items      []AlertPayloadItem
 }
 
 // Option customizes a notifier Service (notifier 服务构造选项)
@@ -194,13 +226,29 @@ func (s *Service) proxySettings() probe.ProxySettings {
 	return s.proxyProvider()
 }
 
-// SendAlert decrypts the channel's credentials, renders the structured alert template, and delivers it
-// (解密渠道凭据、按告警事件类型渲染结构化模板并外发通知)
+// SendAlert decrypts the channel's credentials, renders the Chinese alert template, and delivers it
+// (解密渠道凭据、按中文告警模板渲染并外发通知)
 func (s *Service) SendAlert(ctx context.Context, ch models.AlertChannels, site models.MonitoredSites, event models.AlertEvents, candidates []CandidateSummary) error {
+	return s.SendAlertWithLang(ctx, ch, site, event, candidates, domain.ResponseChinese)
+}
+
+// SendAlertWithLang decrypts the channel's credentials, renders the localized alert template for lang, and delivers it
+// (解密渠道凭据、按用户通知语言渲染结构化模板并外发通知)
+func (s *Service) SendAlertWithLang(
+	ctx context.Context,
+	ch models.AlertChannels,
+	site models.MonitoredSites,
+	event models.AlertEvents,
+	candidates []CandidateSummary,
+	lang domain.ResponseLanguage,
+) error {
 	cfg, err := s.OpenConfig(ch.Id, ch.Kind, ch.ConfigCipher)
 	if err != nil {
 		return fmt.Errorf("decrypt channel credentials failed")
 	}
+
+	normLang := domain.NormalizeResponseLanguage(string(lang))
+	zeroToNonZeroText := normLang.Pick("0× → 非0×", "0× → non-0×")
 
 	var title, body string
 	switch event.Kind {
@@ -208,18 +256,19 @@ func (s *Service) SendAlert(ctx context.Context, ch models.AlertChannels, site m
 		dir := domain.DeltaDirection(event.BaselineRatioMicros, event.TodayRatioMicros)
 		switch dir {
 		case domain.DeltaDirectionUp:
-			title = ratioChangedUpTitle
+			title = normLang.Pick(ratioChangedUpTitle, ratioChangedUpTitleEn)
 		case domain.DeltaDirectionDown:
-			title = ratioChangedDownTitle
+			title = normLang.Pick(ratioChangedDownTitle, ratioChangedDownTitleEn)
 		default:
-			title = ratioChangedTitle
+			title = normLang.Pick(ratioChangedTitle, ratioChangedTitleEn)
 		}
 		deltaText := ""
 		if event.BaselineRatioMicros == 0 && event.TodayRatioMicros > 0 {
-			deltaText = "0× → 非0×"
+			deltaText = zeroToNonZeroText
 		}
-		body, err = RenderRatioChanged(RatioChangedData{
+		body, err = RenderRatioChangedLang(normLang, RatioChangedData{
 			SiteHost:             site.Host,
+			SiteRemark:           site.Remark,
 			Protocol:             site.Protocol.String(),
 			GroupName:            event.GroupName,
 			PreviousName:         event.PreviousName,
@@ -228,14 +277,14 @@ func (s *Service) SendAlert(ctx context.Context, ch models.AlertChannels, site m
 			TodayMicros:          event.TodayRatioMicros,
 			DeltaBps:             event.DeltaBps,
 			DeltaText:            deltaText,
-			DirectionLabel:       DirectionLabelZh(dir),
+			DirectionLabel:       DirectionLabel(normLang, dir),
 			IsUp:                 dir == domain.DeltaDirectionUp,
 			IsDown:               dir == domain.DeltaDirectionDown,
 			NotificationTime:     event.TriggeredAt,
 		})
 
 	case domain.AlertKindThresholdExceeded:
-		title = thresholdExceededTitle
+		title = normLang.Pick(thresholdExceededTitle, thresholdExceededTitleEn)
 		thresholdMicros := int64(0)
 		if event.ThresholdRatioMicros != nil {
 			thresholdMicros = *event.ThresholdRatioMicros
@@ -247,10 +296,11 @@ func (s *Service) SendAlert(ctx context.Context, ch models.AlertChannels, site m
 		dir := domain.DeltaDirection(event.BaselineRatioMicros, event.TodayRatioMicros)
 		deltaText := ""
 		if event.BaselineRatioMicros == 0 && event.TodayRatioMicros > 0 {
-			deltaText = "0× → 非0×"
+			deltaText = zeroToNonZeroText
 		}
-		body, err = RenderThresholdExceeded(ThresholdExceededData{
+		body, err = RenderThresholdExceededLang(normLang, ThresholdExceededData{
 			SiteHost:             site.Host,
+			SiteRemark:           site.Remark,
 			Protocol:             site.Protocol.String(),
 			GroupName:            event.GroupName,
 			PreviousName:         event.PreviousName,
@@ -261,15 +311,16 @@ func (s *Service) SendAlert(ctx context.Context, ch models.AlertChannels, site m
 			ExceedMicros:         exceedMicros,
 			DeltaBps:             event.DeltaBps,
 			DeltaText:            deltaText,
-			DirectionLabel:       DirectionLabelZh(dir),
+			DirectionLabel:       DirectionLabel(normLang, dir),
 			HasBaselineChange:    event.TodayRatioMicros != event.BaselineRatioMicros,
 			NotificationTime:     event.TriggeredAt,
 		})
 
 	case domain.AlertKindGroupRenamed:
-		title = groupRenamedTitle
-		body, err = RenderGroupRenamed(GroupRenamedData{
+		title = normLang.Pick(groupRenamedTitle, groupRenamedTitleEn)
+		body, err = RenderGroupRenamedLang(normLang, GroupRenamedData{
 			SiteHost:         site.Host,
+			SiteRemark:       site.Remark,
 			Protocol:         site.Protocol.String(),
 			PreviousName:     event.PreviousName,
 			GroupName:        event.GroupName,
@@ -279,9 +330,9 @@ func (s *Service) SendAlert(ctx context.Context, ch models.AlertChannels, site m
 
 	case domain.AlertKindGroupMissing:
 		if site.Protocol == domain.SiteProtocolSub2API {
-			title = groupMissingSub2Title
+			title = normLang.Pick(groupMissingSub2Title, groupMissingSub2TitleEn)
 		} else {
-			title = groupMissingNewTitle
+			title = normLang.Pick(groupMissingNewTitle, groupMissingNewTitleEn)
 		}
 		candData := make([]CandidateData, 0, len(candidates))
 		for _, c := range candidates {
@@ -290,8 +341,9 @@ func (s *Service) SendAlert(ctx context.Context, ch models.AlertChannels, site m
 				RatioMicros: c.RatioMicros,
 			})
 		}
-		body, err = RenderGroupMissing(GroupMissingData{
+		body, err = RenderGroupMissingLang(normLang, GroupMissingData{
 			SiteHost:         site.Host,
+			SiteRemark:       site.Remark,
 			Protocol:         site.Protocol.String(),
 			GroupName:        event.GroupName,
 			Candidates:       candData,
@@ -299,13 +351,14 @@ func (s *Service) SendAlert(ctx context.Context, ch models.AlertChannels, site m
 		})
 
 	case domain.AlertKindSiteError:
-		title = siteErrorTitle
+		title = normLang.Pick(siteErrorTitle, siteErrorTitleEn)
 		var lastOkAt time.Time
 		if site.LastOkAt != nil {
 			lastOkAt = *site.LastOkAt
 		}
-		body, err = RenderSiteError(SiteErrorData{
+		body, err = RenderSiteErrorLang(normLang, SiteErrorData{
 			SiteHost:         site.Host,
+			SiteRemark:       site.Remark,
 			Protocol:         site.Protocol.String(),
 			RatioPath:        site.RatioPath,
 			FailStreak:       site.FailStreak,
@@ -321,26 +374,153 @@ func (s *Service) SendAlert(ctx context.Context, ch models.AlertChannels, site m
 		return fmt.Errorf("render alert message failed")
 	}
 
-	return s.deliver(ctx, ch.Id, ch.Kind, cfg, title, body)
+	siteCopy := site
+	return s.deliver(ctx, ch.Id, ch.Kind, cfg, deliveryEnvelope{
+		Event:      event.Kind.String(),
+		Lang:       normLang,
+		DeliveryID: models.AlertEventDispatchKey(event.Id, ch.Id),
+		Title:      title,
+		Body:       body,
+		Site:       &siteCopy,
+		Items: []AlertPayloadItem{
+			{
+				Event:      event,
+				Candidates: candidates,
+			},
+		},
+	})
 }
 
-// SendTest renders alert_test.tmpl and dispatches a live test notification using cfg
-// (渲染测试模板并向目标渠道发送一条实时测试告警)
+// SendAggregatedAlertsWithLang renders a single localized summary notification for multiple events
+// triggered on the same site in one probe round and delivers it in one outbound push.
+// (将单站同轮产生的多条告警事件按用户语言渲染为 1 条聚合摘要消息并执行单次外发。)
+func (s *Service) SendAggregatedAlertsWithLang(
+	ctx context.Context,
+	ch models.AlertChannels,
+	site models.MonitoredSites,
+	items []AlertPayloadItem,
+	lang domain.ResponseLanguage,
+) error {
+	if len(items) == 0 {
+		return nil
+	}
+	if len(items) == 1 {
+		return s.SendAlertWithLang(ctx, ch, site, items[0].Event, items[0].Candidates, lang)
+	}
+	cfg, err := s.OpenConfig(ch.Id, ch.Kind, ch.ConfigCipher)
+	if err != nil {
+		return fmt.Errorf("decrypt channel credentials failed")
+	}
+
+	normLang := domain.NormalizeResponseLanguage(string(lang))
+	zeroToNonZeroText := normLang.Pick("0× → 非0×", "0× → non-0×")
+
+	tmplItems := make([]AggregatedAlertItem, 0, len(items))
+	var notifyTime time.Time
+	for _, item := range items {
+		ev := item.Event
+		if notifyTime.IsZero() || ev.TriggeredAt.After(notifyTime) {
+			notifyTime = ev.TriggeredAt
+		}
+		dir := domain.DeltaDirection(ev.BaselineRatioMicros, ev.TodayRatioMicros)
+		deltaText := ""
+		if ev.BaselineRatioMicros == 0 && ev.TodayRatioMicros > 0 {
+			deltaText = zeroToNonZeroText
+		}
+		thresholdMicros := int64(0)
+		exceedMicros := int64(0)
+		if ev.ThresholdRatioMicros != nil {
+			thresholdMicros = *ev.ThresholdRatioMicros
+			if ev.TodayRatioMicros > thresholdMicros {
+				exceedMicros = ev.TodayRatioMicros - thresholdMicros
+			}
+		}
+		candHint := ""
+		if len(item.Candidates) > 0 {
+			limit := len(item.Candidates)
+			if limit > 3 {
+				limit = 3
+			}
+			names := make([]string, 0, limit)
+			for _, c := range item.Candidates[:limit] {
+				names = append(names, c.Name)
+			}
+			candHint = strings.Join(names, normLang.Pick("、", ", "))
+		}
+		tmplItems = append(tmplItems, AggregatedAlertItem{
+			Kind:            ev.Kind.String(),
+			GroupName:       ev.GroupName,
+			PreviousName:    ev.PreviousName,
+			BaselineMicros:  ev.BaselineRatioMicros,
+			TodayMicros:     ev.TodayRatioMicros,
+			ThresholdMicros: thresholdMicros,
+			ExceedMicros:    exceedMicros,
+			DeltaBps:        ev.DeltaBps,
+			DeltaText:       deltaText,
+			IsUp:            dir == domain.DeltaDirectionUp,
+			IsDown:          dir == domain.DeltaDirectionDown,
+			CandidateHint:   candHint,
+		})
+	}
+	if notifyTime.IsZero() {
+		notifyTime = s.now()
+	}
+
+	title := normLang.Pick(aggregatedAlertsTitle, aggregatedAlertsTitleEn)
+	body, err := RenderAggregatedAlertsLang(normLang, AggregatedAlertData{
+		SiteHost:         site.Host,
+		SiteRemark:       site.Remark,
+		Protocol:         site.Protocol.String(),
+		Items:            tmplItems,
+		NotificationTime: notifyTime,
+	})
+	if err != nil {
+		return fmt.Errorf("render aggregated alert message failed")
+	}
+
+	siteCopy := site
+	return s.deliver(ctx, ch.Id, ch.Kind, cfg, deliveryEnvelope{
+		Event:      "aggregated",
+		Lang:       normLang,
+		DeliveryID: models.AlertEventDispatchKey(items[0].Event.Id, ch.Id),
+		Title:      title,
+		Body:       body,
+		Site:       &siteCopy,
+		Items:      items,
+	})
+}
+
+// SendTest renders alert_test.tmpl in Chinese and dispatches a live test notification using cfg
+// (渲染中文测试模板并向目标渠道发送一条实时测试告警)
 func (s *Service) SendTest(ctx context.Context, ch models.AlertChannels, cfg Config) error {
-	body, err := RenderTestAlert(TestAlertData{
+	return s.SendTestWithLang(ctx, ch, cfg, domain.ResponseChinese)
+}
+
+// SendTestWithLang renders the localized test template for lang and dispatches a live test notification
+// (按指定通知语言渲染测试模板并向目标渠道发送实时测试告警)
+func (s *Service) SendTestWithLang(ctx context.Context, ch models.AlertChannels, cfg Config, lang domain.ResponseLanguage) error {
+	normLang := domain.NormalizeResponseLanguage(string(lang))
+	now := s.now()
+	body, err := RenderTestAlertLang(normLang, TestAlertData{
 		ChannelName:      ch.Name,
-		ChannelKindLabel: ChannelKindLabelZh(ch.Kind),
-		NotificationTime: s.now(),
+		ChannelKindLabel: ChannelKindLabel(normLang, ch.Kind),
+		NotificationTime: now,
 	})
 	if err != nil {
 		return fmt.Errorf("render test alert failed")
 	}
-	return s.deliver(ctx, ch.Id, ch.Kind, cfg, testAlertTitle, body)
+	return s.deliver(ctx, ch.Id, ch.Kind, cfg, deliveryEnvelope{
+		Event:      "test",
+		Lang:       normLang,
+		DeliveryID: models.ChannelTestDispatchKey(strconv.FormatInt(now.UnixNano(), 10), ch.Id),
+		Title:      normLang.Pick(testAlertTitle, testAlertTitleEn),
+		Body:       body,
+	})
 }
 
 // deliver wraps outbound provider HTTP calls with recover and timeout, scrubbing channel and proxy secrets from all errors
 // (带超时与 recover 保护执行外发请求，并彻底过滤所有错误里的渠道凭据与代理地址)
-func (s *Service) deliver(ctx context.Context, channelID string, kind domain.ChannelKind, cfg Config, title, body string) (retErr error) {
+func (s *Service) deliver(ctx context.Context, channelID string, kind domain.ChannelKind, cfg Config, env deliveryEnvelope) (retErr error) {
 	defer func() {
 		if p := recover(); p != nil {
 			logx.WithContext(ctx).Errorf("notifier send panic channel=%s kind=%s: %v", channelID, kind, p)
@@ -355,16 +535,21 @@ func (s *Service) deliver(ctx context.Context, channelID string, kind domain.Cha
 	useProxy := ShouldUseProxy(kind, proxyCfg)
 
 	start := s.now()
-	logx.WithContext(ctx).Infof("notifier sending channel=%s kind=%s via_proxy=%v", channelID, kind, useProxy)
+	logx.WithContext(ctx).Infof("notifier sending channel=%s kind=%s event=%s lang=%s via_proxy=%v", channelID, kind, env.Event, env.Lang, useProxy)
 
 	var err error
 	switch kind {
 	case domain.ChannelKindWecom:
-		err = s.sendWecom(sendCtx, cfg, body, useProxy, proxyCfg.URL)
+		err = s.sendWecom(sendCtx, cfg, env.Body, useProxy, proxyCfg.URL)
 	case domain.ChannelKindDingTalk:
-		err = s.sendDingTalk(sendCtx, cfg, title, FormatForDingTalk(body), useProxy, proxyCfg.URL)
+		err = s.sendDingTalk(sendCtx, cfg, env.Title, FormatForDingTalk(env.Body), useProxy, proxyCfg.URL)
 	case domain.ChannelKindTelegram:
-		err = s.sendTelegram(sendCtx, cfg, FormatForTelegram(body), useProxy, proxyCfg.URL)
+		err = s.sendTelegram(sendCtx, cfg, FormatForTelegram(env.Body), useProxy, proxyCfg.URL)
+	case domain.ChannelKindFeishu, domain.ChannelKindWebhook:
+		err = &DeliveryError{
+			Message:   fmt.Sprintf("channel kind %s outbound transport not yet wired", kind),
+			Retryable: false,
+		}
 	default:
 		err = fmt.Errorf("unsupported channel kind %d", kind)
 	}

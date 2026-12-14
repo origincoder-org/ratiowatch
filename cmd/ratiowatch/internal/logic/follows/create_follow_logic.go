@@ -34,12 +34,17 @@ func (l *CreateFollowLogic) CreateFollow(req *types.CreateFollowReq) (resp *type
 		return nil, apperr.Reject(l.Logger, bizerr.Unauthorized, "create follow: missing actor")
 	}
 	site, err := l.svcCtx.Monitor.CreateFollow(l.ctx, actor.UserID, monitor.CreateFollowInput{
-		Host:       req.Host,
-		Protocol:   req.Protocol,
-		RatioPath:  req.RatioPath,
-		ProxyMode:  req.ProxyMode,
-		Groups:     dto.FollowGroupInputs(req.Groups),
-		ChannelIDs: req.ChannelIds,
+		Host:               req.Host,
+		Protocol:           req.Protocol,
+		RatioPath:          req.RatioPath,
+		ProxyMode:          req.ProxyMode,
+		Groups:             dto.FollowGroupInputs(req.Groups),
+		ChannelIDs:         req.ChannelIds,
+		Remark:             req.Remark,
+		Muted:              req.Muted,
+		NotifyOnlyIncrease: req.NotifyOnlyIncrease,
+		MinDeltaBps:        req.MinDeltaBps,
+		AggregateAlerts:    req.AggregateAlerts,
 	})
 	if err != nil {
 		return nil, apperr.Client(l.Logger, err, "create follow site %s protocol=%s user=%s", req.Host, req.Protocol, actor.UserID)

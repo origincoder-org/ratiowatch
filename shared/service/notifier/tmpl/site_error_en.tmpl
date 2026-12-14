@@ -1,0 +1,21 @@
+### 🚨 <font color="warning">Site Probe Failed Consecutively</font>
+> Site `{{raw .SiteHost}}` failed **{{.FailStreak}}** consecutive probes and entered error state.
+
+**Target**
+- Site: `{{raw .SiteHost}}` ({{raw (proto .Protocol)}})
+{{- if .SiteRemark}}
+- Remark: {{raw .SiteRemark}}
+{{- end}}
+{{- if .RatioPath}}
+- Ratio Path: `{{raw .RatioPath}}`
+{{- end}}
+
+**Error Details**
+- Consecutive Failures: **{{.FailStreak}}**
+- Last Error: `{{if .LastError}}{{raw .LastError}}{{else}}upstream request failed{{end}}`
+{{- if not .LastOkAt.IsZero}}
+- Last Healthy: {{whenEn .LastOkAt}} CST
+{{- end}}
+
+> 💡 No duplicate site-error alerts will be sent until the site recovers; check upstream reachability or proxy settings in the console.
+> <font color="comment">RatioWatch · {{whenEn .NotificationTime}} CST</font>

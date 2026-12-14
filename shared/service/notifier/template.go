@@ -16,12 +16,13 @@ import (
 var tmplFS embed.FS
 
 var templateFuncs = template.FuncMap{
-	"raw":   inlineRaw,
-	"md":    markdownEscape,
-	"when":  formatNotificationTime,
-	"ratio": domain.FormatRatioMicros,
-	"delta": domain.FormatDeltaBps,
-	"proto": DisplayProtocol,
+	"raw":    inlineRaw,
+	"md":     markdownEscape,
+	"when":   formatNotificationTime,
+	"whenEn": formatNotificationTimeEn,
+	"ratio":  domain.FormatRatioMicros,
+	"delta":  domain.FormatDeltaBps,
+	"proto":  DisplayProtocol,
 }
 
 var alertTemplates = template.Must(template.New("notifier").Funcs(templateFuncs).ParseFS(tmplFS, "tmpl/*.tmpl"))
@@ -31,9 +32,10 @@ var fontTagPattern = regexp.MustCompile(`(?i)</?font(?:\s[^>]*)?>`)
 // DisplayTimeLayout is the canonical human-readable Beijing time format (给人看的北京时间格式)
 const DisplayTimeLayout = "2006-01-02 15:04:05"
 
-// RatioChangedData holds template variables for alert_ratio_changed.tmpl (倍率变动告警模板数据)
+// RatioChangedData holds template variables for alert_ratio_changed*.tmpl (倍率变动告警模板数据)
 type RatioChangedData struct {
 	SiteHost             string
+	SiteRemark           string
 	Protocol             string
 	GroupName            string
 	PreviousName         string
@@ -48,9 +50,10 @@ type RatioChangedData struct {
 	NotificationTime     time.Time
 }
 
-// ThresholdExceededData holds template variables for alert_threshold_exceeded.tmpl (超过上限阈值告警模板数据)
+// ThresholdExceededData holds template variables for alert_threshold_exceeded*.tmpl (超过上限阈值告警模板数据)
 type ThresholdExceededData struct {
 	SiteHost             string
+	SiteRemark           string
 	Protocol             string
 	GroupName            string
 	PreviousName         string
@@ -66,9 +69,10 @@ type ThresholdExceededData struct {
 	NotificationTime     time.Time
 }
 
-// GroupRenamedData holds template variables for alert_group_renamed.tmpl (sub2api 站长修改分组名称提醒模板数据)
+// GroupRenamedData holds template variables for alert_group_renamed*.tmpl (sub2api 站长修改分组名称提醒模板数据)
 type GroupRenamedData struct {
 	SiteHost         string
+	SiteRemark       string
 	Protocol         string
 	PreviousName     string
 	GroupName        string
@@ -76,31 +80,33 @@ type GroupRenamedData struct {
 	NotificationTime time.Time
 }
 
-// CandidateData holds one candidate group item for alert_group_missing.tmpl (分组下架/改名告警里的单个同期候选分组)
+// CandidateData holds one candidate group item for alert_group_missing*.tmpl (分组下架/改名告警里的单个同期候选分组)
 type CandidateData struct {
 	Name        string
 	RatioMicros int64
 }
 
-// GroupMissingData holds template variables for alert_group_missing.tmpl (全协议分组下架/改名告警模板数据)
+// GroupMissingData holds template variables for alert_group_missing*.tmpl (全协议分组下架/改名告警模板数据)
 type GroupMissingData struct {
 	SiteHost         string
+	SiteRemark       string
 	Protocol         string
 	GroupName        string
 	Candidates       []CandidateData
 	NotificationTime time.Time
 }
 
-// TestAlertData holds template variables for alert_test.tmpl (报警渠道测试消息模板数据)
+// TestAlertData holds template variables for alert_test*.tmpl (报警渠道测试消息模板数据)
 type TestAlertData struct {
 	ChannelName      string
 	ChannelKindLabel string
 	NotificationTime time.Time
 }
 
-// SiteErrorData holds template variables for site_error.tmpl (站点连续探测失败告警模板数据)
+// SiteErrorData holds template variables for site_error*.tmpl (站点连续探测失败告警模板数据)
 type SiteErrorData struct {
 	SiteHost         string
+	SiteRemark       string
 	Protocol         string
 	RatioPath        string
 	FailStreak       int
@@ -109,13 +115,50 @@ type SiteErrorData struct {
 	NotificationTime time.Time
 }
 
-// RenderRatioChanged renders alert_ratio_changed.tmpl (渲染分组倍率涨跌提醒正文)
+// AggregatedAlertItem describes one entry inside alert_aggregated*.tmpl (单站同轮汇总告警中的单条事件项)
+type AggregatedAlertItem struct {
+	Kind            string
+	GroupName       string
+	PreviousName    string
+	BaselineMicros  int64
+	TodayMicros     int64
+	ThresholdMicros int64
+	ExceedMicros    int64
+	DeltaBps        int64
+	DeltaText       string
+	IsUp            bool
+	IsDown          bool
+	CandidateHint   string
+}
+
+// AggregatedAlertData holds template variables for alert_aggregated*.tmpl (单站同轮多条告警汇总模板数据)
+type AggregatedAlertData struct {
+	SiteHost         string
+	SiteRemark       string
+	Protocol         string
+	Items            []AggregatedAlertItem
+	NotificationTime time.Time
+}
+
+func localizedTemplateName(base string, lang domain.ResponseLanguage) string {
+	if domain.NormalizeResponseLanguage(string(lang)) == domain.ResponseEnglish {
+		return base + "_en.tmpl"
+	}
+	return base + ".tmpl"
+}
+
+// RenderRatioChanged renders alert_ratio_changed.tmpl in Chinese (渲染中文分组倍率涨跌提醒正文)
 func RenderRatioChanged(data RatioChangedData) (string, error) {
+	return RenderRatioChangedLang(domain.ResponseChinese, data)
+}
+
+// RenderRatioChangedLang renders the ratio-changed alert template for lang (按指定语言渲染分组倍率涨跌提醒正文)
+func RenderRatioChangedLang(lang domain.ResponseLanguage, data RatioChangedData) (string, error) {
 	if !data.IsUp && !data.IsDown {
 		switch strings.TrimSpace(data.DirectionLabel) {
-		case DirectionLabelZh(domain.DeltaDirectionUp):
+		case DirectionLabelZh(domain.DeltaDirectionUp), DirectionLabel(domain.ResponseEnglish, domain.DeltaDirectionUp):
 			data.IsUp = true
-		case DirectionLabelZh(domain.DeltaDirectionDown):
+		case DirectionLabelZh(domain.DeltaDirectionDown), DirectionLabel(domain.ResponseEnglish, domain.DeltaDirectionDown):
 			data.IsDown = true
 		case "":
 			// Infer direction from micros only when caller omitted DirectionLabel so explicit flat labels keep the neutral fallback
@@ -128,32 +171,67 @@ func RenderRatioChanged(data RatioChangedData) (string, error) {
 			}
 		}
 	}
-	return renderTemplate("alert_ratio_changed.tmpl", data)
+	return renderTemplate(localizedTemplateName("alert_ratio_changed", lang), data)
 }
 
-// RenderThresholdExceeded renders alert_threshold_exceeded.tmpl (渲染分组倍率超上限告警正文)
+// RenderThresholdExceeded renders alert_threshold_exceeded.tmpl in Chinese (渲染中文分组倍率超上限告警正文)
 func RenderThresholdExceeded(data ThresholdExceededData) (string, error) {
-	return renderTemplate("alert_threshold_exceeded.tmpl", data)
+	return RenderThresholdExceededLang(domain.ResponseChinese, data)
 }
 
-// RenderGroupRenamed renders alert_group_renamed.tmpl (渲染站长修改分组名称提醒正文)
+// RenderThresholdExceededLang renders the threshold-exceeded alert template for lang (按指定语言渲染分组倍率超上限告警正文)
+func RenderThresholdExceededLang(lang domain.ResponseLanguage, data ThresholdExceededData) (string, error) {
+	return renderTemplate(localizedTemplateName("alert_threshold_exceeded", lang), data)
+}
+
+// RenderGroupRenamed renders alert_group_renamed.tmpl in Chinese (渲染中文站长修改分组名称提醒正文)
 func RenderGroupRenamed(data GroupRenamedData) (string, error) {
-	return renderTemplate("alert_group_renamed.tmpl", data)
+	return RenderGroupRenamedLang(domain.ResponseChinese, data)
 }
 
-// RenderGroupMissing renders alert_group_missing.tmpl (渲染全协议分组下架/改名告警正文)
+// RenderGroupRenamedLang renders the group-renamed alert template for lang (按指定语言渲染分组改名提醒正文)
+func RenderGroupRenamedLang(lang domain.ResponseLanguage, data GroupRenamedData) (string, error) {
+	return renderTemplate(localizedTemplateName("alert_group_renamed", lang), data)
+}
+
+// RenderGroupMissing renders alert_group_missing.tmpl in Chinese (渲染中文全协议分组下架/改名告警正文)
 func RenderGroupMissing(data GroupMissingData) (string, error) {
-	return renderTemplate("alert_group_missing.tmpl", data)
+	return RenderGroupMissingLang(domain.ResponseChinese, data)
 }
 
-// RenderTestAlert renders alert_test.tmpl (渲染报警渠道连通性测试正文)
+// RenderGroupMissingLang renders the group-missing alert template for lang (按指定语言渲染全协议分组下架/改名告警正文)
+func RenderGroupMissingLang(lang domain.ResponseLanguage, data GroupMissingData) (string, error) {
+	return renderTemplate(localizedTemplateName("alert_group_missing", lang), data)
+}
+
+// RenderTestAlert renders alert_test.tmpl in Chinese (渲染中文报警渠道连通性测试正文)
 func RenderTestAlert(data TestAlertData) (string, error) {
-	return renderTemplate("alert_test.tmpl", data)
+	return RenderTestAlertLang(domain.ResponseChinese, data)
 }
 
-// RenderSiteError renders site_error.tmpl (渲染站点连续探测异常告警正文)
+// RenderTestAlertLang renders the test alert template for lang (按指定语言渲染报警渠道连通性测试正文)
+func RenderTestAlertLang(lang domain.ResponseLanguage, data TestAlertData) (string, error) {
+	return renderTemplate(localizedTemplateName("alert_test", lang), data)
+}
+
+// RenderSiteError renders site_error.tmpl in Chinese (渲染中文站点连续探测异常告警正文)
 func RenderSiteError(data SiteErrorData) (string, error) {
-	return renderTemplate("site_error.tmpl", data)
+	return RenderSiteErrorLang(domain.ResponseChinese, data)
+}
+
+// RenderSiteErrorLang renders the site-error alert template for lang (按指定语言渲染站点连续探测异常告警正文)
+func RenderSiteErrorLang(lang domain.ResponseLanguage, data SiteErrorData) (string, error) {
+	return renderTemplate(localizedTemplateName("site_error", lang), data)
+}
+
+// RenderAggregatedAlerts renders alert_aggregated.tmpl in Chinese (渲染中文单站同轮多条告警汇总正文)
+func RenderAggregatedAlerts(data AggregatedAlertData) (string, error) {
+	return RenderAggregatedAlertsLang(domain.ResponseChinese, data)
+}
+
+// RenderAggregatedAlertsLang renders the aggregated alert summary template for lang (按指定语言渲染单站同轮多条告警汇总正文)
+func RenderAggregatedAlertsLang(lang domain.ResponseLanguage, data AggregatedAlertData) (string, error) {
+	return renderTemplate(localizedTemplateName("alert_aggregated", lang), data)
 }
 
 func renderTemplate(name string, data any) (string, error) {
@@ -348,6 +426,13 @@ func formatNotificationTime(t time.Time) string {
 	return FormatBeijingTime(t)
 }
 
+func formatNotificationTimeEn(t time.Time) string {
+	if t.IsZero() {
+		return "N/A"
+	}
+	return FormatBeijingTime(t)
+}
+
 // inlineRaw sanitizes single-line untrusted values (hostnames, upstream group names) so line breaks,
 // backticks, asterisks, and HTML angle brackets cannot break section layout or inject tags.
 // (清理单行外部值中的换行、反引号、星号与尖括号，防止上游站点或分组名破坏分段排版或注入标签。)
@@ -387,6 +472,22 @@ func DisplayProtocol(protocol string) string {
 // DirectionLabelZh maps direction strings to Chinese labels for alert templates
 // (将涨跌方向映射为中文标签)
 func DirectionLabelZh(direction string) string {
+	return DirectionLabel(domain.ResponseChinese, direction)
+}
+
+// DirectionLabel maps direction strings to localized labels for alert templates
+// (按指定语言将涨跌方向映射为可读标签)
+func DirectionLabel(lang domain.ResponseLanguage, direction string) string {
+	if domain.NormalizeResponseLanguage(string(lang)) == domain.ResponseEnglish {
+		switch direction {
+		case domain.DeltaDirectionUp:
+			return "Up"
+		case domain.DeltaDirectionDown:
+			return "Down"
+		default:
+			return "Flat"
+		}
+	}
 	switch direction {
 	case domain.DeltaDirectionUp:
 		return "上涨"
@@ -400,6 +501,28 @@ func DirectionLabelZh(direction string) string {
 // ChannelKindLabelZh maps ChannelKind to Chinese labels for test alerts
 // (将渠道枚举映射为中文名称)
 func ChannelKindLabelZh(kind domain.ChannelKind) string {
+	return ChannelKindLabel(domain.ResponseChinese, kind)
+}
+
+// ChannelKindLabel maps ChannelKind to localized labels for test alerts
+// (按指定语言将渠道枚举映射为可读名称)
+func ChannelKindLabel(lang domain.ResponseLanguage, kind domain.ChannelKind) string {
+	if domain.NormalizeResponseLanguage(string(lang)) == domain.ResponseEnglish {
+		switch kind {
+		case domain.ChannelKindWecom:
+			return "WeCom"
+		case domain.ChannelKindDingTalk:
+			return "DingTalk"
+		case domain.ChannelKindTelegram:
+			return "Telegram"
+		case domain.ChannelKindFeishu:
+			return "Feishu"
+		case domain.ChannelKindWebhook:
+			return "Generic Webhook"
+		default:
+			return "Unknown Channel"
+		}
+	}
 	switch kind {
 	case domain.ChannelKindWecom:
 		return "企业微信"

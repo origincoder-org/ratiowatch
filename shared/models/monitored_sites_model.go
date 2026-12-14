@@ -116,75 +116,119 @@ func (m *customMonitoredSitesModel) ReviveOrInsert(ctx context.Context, data *Mo
 		data.Status = domain.SiteStatusActive
 	}
 
-	// Explicitly select inserted columns so GORM never skips zero-value fields with non-zero DB defaults
-	// such as aggregate_alerts=false (显式指定写入列，防止 GORM 因 default:true 标签跳过 false 零值)
-	insertCols := []string{
-		"UserId",
-		"SiteKey",
-		"Host",
-		"Protocol",
-		"ProxyMode",
-		"RatioPath",
-		"ChannelIds",
-		"Remark",
-		"Muted",
-		"NotifyOnlyIncrease",
-		"MinDeltaBps",
-		"AggregateAlerts",
-		"Status",
-		"FailStreak",
-		"LastOkAt",
-		"LastProbeAt",
-		"LastError",
-		"LatestGroupsJson",
-		"CreatedAt",
-		"UpdatedAt",
-	}
+	// Use an explicit SQL upsert so GORM never substitutes gorm:"default:true" over an explicit false
+	// on fields like aggregate_alerts during Create (显式 SQL upsert，避免 GORM 在 Create 时用 default:true 覆盖显式传入的 false)
+	var (
+		out MonitoredSites
+		res *gorm.DB
+	)
 	if data.Id != "" {
-		insertCols = append([]string{"Id"}, insertCols...)
+		res = m.conn.WithContext(ctx).Raw(`
+			INSERT INTO monitored_sites (
+				id, user_id, site_key, host, protocol, proxy_mode, ratio_path, channel_ids,
+				remark, muted, notify_only_increase, min_delta_bps, aggregate_alerts,
+				status, fail_streak, last_ok_at, last_probe_at, last_error, latest_groups_json,
+				created_at, updated_at
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, now(), now())
+			ON CONFLICT (site_key) DO UPDATE SET
+				user_id = EXCLUDED.user_id,
+				host = EXCLUDED.host,
+				protocol = EXCLUDED.protocol,
+				proxy_mode = EXCLUDED.proxy_mode,
+				ratio_path = EXCLUDED.ratio_path,
+				channel_ids = EXCLUDED.channel_ids,
+				remark = EXCLUDED.remark,
+				muted = EXCLUDED.muted,
+				notify_only_increase = EXCLUDED.notify_only_increase,
+				min_delta_bps = EXCLUDED.min_delta_bps,
+				aggregate_alerts = EXCLUDED.aggregate_alerts,
+				status = EXCLUDED.status,
+				fail_streak = 0,
+				last_ok_at = EXCLUDED.last_ok_at,
+				last_probe_at = EXCLUDED.last_probe_at,
+				last_error = EXCLUDED.last_error,
+				latest_groups_json = EXCLUDED.latest_groups_json,
+				updated_at = now(),
+				deleted_at = NULL
+			WHERE monitored_sites.deleted_at IS NOT NULL
+			RETURNING *`,
+			data.Id,
+			data.UserId,
+			data.SiteKey,
+			data.Host,
+			data.Protocol,
+			data.ProxyMode,
+			data.RatioPath,
+			data.ChannelIds,
+			data.Remark,
+			data.Muted,
+			data.NotifyOnlyIncrease,
+			data.MinDeltaBps,
+			data.AggregateAlerts,
+			data.Status,
+			data.FailStreak,
+			data.LastOkAt,
+			data.LastProbeAt,
+			data.LastError,
+			data.LatestGroupsJson,
+		).Scan(&out)
+	} else {
+		res = m.conn.WithContext(ctx).Raw(`
+			INSERT INTO monitored_sites (
+				user_id, site_key, host, protocol, proxy_mode, ratio_path, channel_ids,
+				remark, muted, notify_only_increase, min_delta_bps, aggregate_alerts,
+				status, fail_streak, last_ok_at, last_probe_at, last_error, latest_groups_json,
+				created_at, updated_at
+			) VALUES (?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, now(), now())
+			ON CONFLICT (site_key) DO UPDATE SET
+				user_id = EXCLUDED.user_id,
+				host = EXCLUDED.host,
+				protocol = EXCLUDED.protocol,
+				proxy_mode = EXCLUDED.proxy_mode,
+				ratio_path = EXCLUDED.ratio_path,
+				channel_ids = EXCLUDED.channel_ids,
+				remark = EXCLUDED.remark,
+				muted = EXCLUDED.muted,
+				notify_only_increase = EXCLUDED.notify_only_increase,
+				min_delta_bps = EXCLUDED.min_delta_bps,
+				aggregate_alerts = EXCLUDED.aggregate_alerts,
+				status = EXCLUDED.status,
+				fail_streak = 0,
+				last_ok_at = EXCLUDED.last_ok_at,
+				last_probe_at = EXCLUDED.last_probe_at,
+				last_error = EXCLUDED.last_error,
+				latest_groups_json = EXCLUDED.latest_groups_json,
+				updated_at = now(),
+				deleted_at = NULL
+			WHERE monitored_sites.deleted_at IS NOT NULL
+			RETURNING *`,
+			data.UserId,
+			data.SiteKey,
+			data.Host,
+			data.Protocol,
+			data.ProxyMode,
+			data.RatioPath,
+			data.ChannelIds,
+			data.Remark,
+			data.Muted,
+			data.NotifyOnlyIncrease,
+			data.MinDeltaBps,
+			data.AggregateAlerts,
+			data.Status,
+			data.FailStreak,
+			data.LastOkAt,
+			data.LastProbeAt,
+			data.LastError,
+			data.LatestGroupsJson,
+		).Scan(&out)
 	}
-
-	res := m.conn.WithContext(ctx).
-		Select(insertCols).
-		Clauses(
-			clause.OnConflict{
-				Columns: []clause.Column{{Name: "site_key"}},
-				DoUpdates: clause.Assignments(map[string]any{
-					"user_id":              gorm.Expr("EXCLUDED.user_id"),
-					"host":                 gorm.Expr("EXCLUDED.host"),
-					"protocol":             gorm.Expr("EXCLUDED.protocol"),
-					"proxy_mode":           gorm.Expr("EXCLUDED.proxy_mode"),
-					"ratio_path":           gorm.Expr("EXCLUDED.ratio_path"),
-					"channel_ids":          gorm.Expr("EXCLUDED.channel_ids"),
-					"remark":               gorm.Expr("EXCLUDED.remark"),
-					"muted":                gorm.Expr("EXCLUDED.muted"),
-					"notify_only_increase": gorm.Expr("EXCLUDED.notify_only_increase"),
-					"min_delta_bps":        gorm.Expr("EXCLUDED.min_delta_bps"),
-					"aggregate_alerts":     gorm.Expr("EXCLUDED.aggregate_alerts"),
-					"status":               gorm.Expr("EXCLUDED.status"),
-					"fail_streak":          0,
-					"last_ok_at":           gorm.Expr("EXCLUDED.last_ok_at"),
-					"last_probe_at":        gorm.Expr("EXCLUDED.last_probe_at"),
-					"last_error":           gorm.Expr("EXCLUDED.last_error"),
-					"latest_groups_json":   gorm.Expr("EXCLUDED.latest_groups_json"),
-					"updated_at":           gorm.Expr("now()"),
-					"deleted_at":           nil,
-				}),
-				Where: clause.Where{
-					Exprs: []clause.Expression{
-						clause.Expr{SQL: "monitored_sites.deleted_at IS NOT NULL"},
-					},
-				},
-			},
-			clause.Returning{},
-		).
-		Create(data)
 	if res.Error != nil {
 		return nil, res.Error
 	}
 	if res.RowsAffected == 0 {
 		return nil, ErrAlreadyExists
 	}
+	*data = out
 	return data, nil
 }
 

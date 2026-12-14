@@ -34,11 +34,16 @@ func (l *UpdateFollowLogic) UpdateFollow(req *types.UpdateFollowReq) (resp *type
 		return nil, apperr.Reject(l.Logger, bizerr.Unauthorized, "update follow: missing actor")
 	}
 	site, err := l.svcCtx.Monitor.UpdateFollow(l.ctx, actor.UserID, req.Id, monitor.UpdateFollowInput{
-		Protocol:       req.Protocol,
-		RatioPath:      req.RatioPath,
-		ProxyMode:      req.ProxyMode,
-		ChannelIDs:     req.ChannelIds,
-		UpdateChannels: req.UpdateChannels,
+		Protocol:           req.Protocol,
+		RatioPath:          req.RatioPath,
+		ProxyMode:          req.ProxyMode,
+		ChannelIDs:         req.ChannelIds,
+		UpdateChannels:     req.UpdateChannels,
+		Remark:             req.Remark,
+		Muted:              req.Muted,
+		NotifyOnlyIncrease: req.NotifyOnlyIncrease,
+		MinDeltaBps:        req.MinDeltaBps,
+		AggregateAlerts:    req.AggregateAlerts,
 	})
 	if err != nil {
 		return nil, apperr.Client(l.Logger, err, "update follow site %s user=%s", req.Id, actor.UserID)

@@ -36,21 +36,31 @@ type FollowGroupInput struct {
 
 // CreateFollowInput is the input for CreateFollow (创建或复活关注站点入参)
 type CreateFollowInput struct {
-	Host       string
-	Protocol   string
-	RatioPath  string
-	ProxyMode  string // Optional per-site proxy override; empty defaults to auto (可选单站代理模式，空默认 auto)
-	Groups     []FollowGroupInput
-	ChannelIDs []string
+	Host               string
+	Protocol           string
+	RatioPath          string
+	ProxyMode          string // Optional per-site proxy override; empty defaults to auto (可选单站代理模式，空默认 auto)
+	Groups             []FollowGroupInput
+	ChannelIDs         []string
+	Remark             string // Optional site remark, trimmed <= 64 runes (可选站点备注，trim 后最多 64 字符)
+	Muted              *bool  // Optional site mute switch; nil defaults to false (可选静音开关，省略默认 false)
+	NotifyOnlyIncrease *bool  // Optional only-increase filter; nil defaults to false (可选仅涨价开关，省略默认 false)
+	MinDeltaBps        *int64 // Optional min delta bps filter [0..100000]; nil defaults to 0 (可选最小波动门槛，省略默认 0)
+	AggregateAlerts    *bool  // Optional per-site round aggregation; nil defaults to true (可选同轮聚合开关，省略默认 true)
 }
 
 // UpdateFollowInput is the input for UpdateFollow (更新关注站点配置与绑定渠道入参)
 type UpdateFollowInput struct {
-	Protocol       *string
-	RatioPath      *string
-	ProxyMode      *string
-	ChannelIDs     []string
-	UpdateChannels bool
+	Protocol           *string
+	RatioPath          *string
+	ProxyMode          *string
+	ChannelIDs         []string
+	UpdateChannels     bool
+	Remark             *string
+	Muted              *bool
+	NotifyOnlyIncrease *bool
+	MinDeltaBps        *int64
+	AggregateAlerts    *bool
 }
 
 // GroupRebindInput describes one newapi missing-group rebind action (newapi 消失分组的一键改绑请求)
@@ -87,23 +97,28 @@ type FollowedGroupView struct {
 // FollowedSiteView summarizes one monitored site along with its followed groups and latest snapshot
 // (单个关注站点的状态、分组摘要、最近快照与今日代表涨跌视图)
 type FollowedSiteView struct {
-	ID             string
-	Host           string
-	Protocol       domain.SiteProtocol
-	RatioPath      string
-	IsCustomPath   bool
-	ProxyMode      domain.ProxyMode
-	Status         domain.SiteStatus
-	FailStreak     int
-	LastOkAt       *time.Time
-	LastProbeAt    *time.Time
-	LastError      string
-	ChannelIDs     []string
-	FollowedGroups []FollowedGroupView
-	LatestGroups   []probe.Group
-	RepDeltaBps    int64
-	RepDirection   string
-	MissingCount   int
+	ID                 string
+	Host               string
+	Protocol           domain.SiteProtocol
+	RatioPath          string
+	IsCustomPath       bool
+	ProxyMode          domain.ProxyMode
+	Status             domain.SiteStatus
+	FailStreak         int
+	LastOkAt           *time.Time
+	LastProbeAt        *time.Time
+	LastError          string
+	ChannelIDs         []string
+	FollowedGroups     []FollowedGroupView
+	LatestGroups       []probe.Group
+	RepDeltaBps        int64
+	RepDirection       string
+	MissingCount       int
+	Remark             string
+	Muted              bool
+	NotifyOnlyIncrease bool
+	MinDeltaBps        int64
+	AggregateAlerts    bool
 }
 
 // ListFollowsOutput is the output of ListFollows (关注站点列表与渠道概况结果)
@@ -124,11 +139,12 @@ type ProbeSiteOutput struct {
 
 // TodayRatioCounts holds tab filter counts for GET /api/ratios/today (今日对比页各筛选胶囊计数)
 type TodayRatioCounts struct {
-	Changed int
-	Up      int
-	Down    int
-	All     int
-	Missing int
+	Changed  int
+	Up       int
+	Down     int
+	All      int
+	Exceeded int
+	Missing  int
 }
 
 // RatioTrendPointView is one daily data point on a group's ratio trend curve
@@ -144,6 +160,8 @@ type RatioTrendPointView struct {
 type TodayRatioItem struct {
 	SiteID               string
 	SiteHost             string
+	SiteRemark           string
+	SiteMuted            bool
 	Protocol             domain.SiteProtocol
 	RatioPath            string
 	IsCustomPath         bool
@@ -187,11 +205,13 @@ type RatioHistoryView struct {
 	Points               []RatioTrendPointView
 }
 
-// TodayRatiosQuery filters and paginates ListTodayRatios (今日对比清单搜索、筛选与分页入参)
+// TodayRatiosQuery filters, sorts, and paginates ListTodayRatios (今日对比清单搜索、筛选、排序与分页入参)
 type TodayRatiosQuery struct {
 	SiteID   string
 	Filter   string
 	Query    string
+	SortBy   string
+	SortDir  string
 	Page     int
 	PageSize int
 }
@@ -211,16 +231,19 @@ type TodayRatiosOutput struct {
 // ChannelView is the redacted view of an alert channel; secrets and ciphertexts never enter it
 // (脱敏后的报警渠道视图，绝不包含明文凭据或密文)
 type ChannelView struct {
-	ID            string
-	Kind          domain.ChannelKind
-	Name          string
-	MaskedTarget  string
-	HasSecret     bool
-	Enabled       bool
-	LastTestAt    *time.Time
-	LastTestError string
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
+	ID                 string
+	Kind               domain.ChannelKind
+	Name               string
+	MaskedTarget       string
+	HasSecret          bool
+	Enabled            bool
+	LastTestAt         *time.Time
+	LastTestError      string
+	LastDeliveryAt     *time.Time
+	LastDeliveryStatus string
+	LastDeliveryError  string
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
 }
 
 // CreateChannelInput is the input for CreateChannel (新建或复活报警渠道入参)
@@ -249,4 +272,93 @@ type UpdateChannelInput struct {
 type TestChannelOutput struct {
 	OK     bool
 	SentAt time.Time
+}
+
+// ListAlertsQuery carries tenant-scoped filter and pagination parameters for GET /api/alerts
+// (告警历史查询的筛选与分页参数)
+type ListAlertsQuery struct {
+	SiteID         string
+	Kind           string
+	DeliveryStatus string
+	Page           int
+	PageSize       int
+}
+
+// AlertDeliveryView represents one delivery record associated with an alert event, preserving historical
+// channel metadata even after the channel is soft-deleted.
+// (告警事件关联的单条渠道投递记录视图，已软删渠道仍保留历史名称与类型。)
+type AlertDeliveryView struct {
+	ID             string
+	ChannelID      string
+	ChannelKind    domain.ChannelKind
+	ChannelName    string
+	MaskedTarget   string
+	ChannelDeleted bool
+	Status         domain.DeliveryStatus
+	Attempts       int
+	SentAt         *time.Time
+	LastError      string
+	CreatedAt      time.Time
+}
+
+// AlertEventView represents one historical alert event along with its batched delivery outcomes
+// (单条历史告警事件及关联投递明细视图)
+type AlertEventView struct {
+	ID                   string
+	SiteID               string
+	SiteHost             string
+	SiteRemark           string
+	SiteProtocol         domain.SiteProtocol
+	BizDate              string
+	GroupKey             string
+	Kind                 domain.AlertKind
+	GroupName            string
+	PreviousName         string
+	BaselineRatioMicros  int64
+	TodayRatioMicros     int64
+	ThresholdRatioMicros int64
+	DeltaBps             int64
+	HasYesterdayBaseline bool
+	TriggeredAt          time.Time
+	Deliveries           []AlertDeliveryView
+}
+
+// ListAlertsOutput is the paginated response of ListAlerts (告警历史分页响应视图)
+type ListAlertsOutput struct {
+	Items    []AlertEventView
+	Total    int64
+	Page     int
+	PageSize int
+}
+
+// ListFollowProbesQuery carries filter and pagination parameters for GET /api/follows/:id/probes
+// (单站探测日志查询的筛选与分页参数)
+type ListFollowProbesQuery struct {
+	Success  string // "all" | "true" | "false" (探测结果筛选)
+	Page     int
+	PageSize int
+}
+
+// ProbeLogView represents one append-only probe log row for a monitored site (单站探测日志视图)
+type ProbeLogView struct {
+	ID            string
+	SiteID        string
+	TriggerSource domain.ProbeTrigger
+	HTTPStatus    int
+	Success       bool
+	GroupCount    int
+	DurationMs    int64
+	ErrorMessage  string
+	CreatedAt     time.Time
+}
+
+// ListFollowProbesOutput is the paginated response of ListFollowProbes (单站探测日志分页响应视图)
+type ListFollowProbesOutput struct {
+	SiteID     string
+	SiteHost   string
+	SiteRemark string
+	Items      []ProbeLogView
+	Total      int64
+	Page       int
+	PageSize   int
 }

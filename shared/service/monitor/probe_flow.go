@@ -33,6 +33,46 @@ func shouldEmitSiteErrorAlert(prevStatus, nextStatus domain.SiteStatus) bool {
 	return prevStatus != domain.SiteStatusError && nextStatus == domain.SiteStatusError
 }
 
+// shouldEmitRatioChangedAlert evaluates per-site noise filters (notify_only_increase and min_delta_bps)
+// strictly for ratio_changed alerts. Higher-priority alerts (threshold_exceeded, group_missing,
+// group_renamed, site_error) never pass through this gate.
+// 0x -> non-0x moves always pass min_delta_bps because their basis-point percentage is 0 by convention.
+// (仅对 ratio_changed 应用单站降噪规则；超上限、消失、改名与站点异常告警严禁被此门禁压制；0× → 非0× 豁免最小波动门槛。)
+func shouldEmitRatioChangedAlert(notifyOnlyIncrease bool, minDeltaBps, baselineMicros, todayMicros, deltaBps int64) bool {
+	if todayMicros == baselineMicros {
+		return false
+	}
+	if notifyOnlyIncrease && todayMicros < baselineMicros {
+		return false
+	}
+	if minDeltaBps > 0 {
+		isZeroToNonZero := baselineMicros == 0 && todayMicros > 0
+		if !isZeroToNonZero && absInt64(deltaBps) < uint64(minDeltaBps) {
+			return false
+		}
+	}
+	return true
+}
+
+// resolveAlertSkipReason determines whether outbound delivery should be skipped and why.
+// Site mute takes precedence so users who explicitly muted a site always see "site muted".
+// (判定是否跳过外发及脱敏原因：站点静音优先记录 "site muted"，全局关闭记录 "notify disabled"。)
+func resolveAlertSkipReason(siteMuted, notifyEnabled bool) string {
+	if siteMuted {
+		return "site muted"
+	}
+	if !notifyEnabled {
+		return "notify disabled"
+	}
+	return ""
+}
+
+// shouldAggregateAlerts returns true when per-site round aggregation is enabled and at least 2 alerts exist
+// (单站开启同轮聚合且本轮待外发告警数 >= 2 时合并为 1 条摘要推送)
+func shouldAggregateAlerts(aggregateEnabled bool, count int) bool {
+	return aggregateEnabled && count >= 2
+}
+
 // ProbeSite runs one live upstream probe outside DB transactions for a site owned by userID,
 // atomically records daily ratio overwrites and threshold/change/rename/missing alerts inside one
 // transaction, and dispatches outbound notifications strictly after commit scoped to site.UserId.
@@ -399,6 +439,13 @@ func (s *Service) ProbeSite(ctx context.Context, userID, siteID string, trigger 
 					continue
 				}
 
+				// Per-site noise filters apply ONLY to ratio_changed; when suppressed, do NOT overwrite
+				// last_notified_ratio_micros so accumulated small hikes still alert once crossing min_delta_bps
+				// (单站降噪仅作用于 ratio_changed，过滤时不覆写 last_notified_ratio_micros，防止多次微调累积后被吞)
+				if !shouldEmitRatioChangedAlert(liveSite.NotifyOnlyIncrease, liveSite.MinDeltaBps, baseline, todayRatio, deltaBps) {
+					continue
+				}
+
 				// Anti-spam rule: alert only when deviated from baseline AND not yet notified for this exact ratio today
 				// (防刷规则：仅当偏离基线且当日尚未以该微倍率告警过时触发告警)
 				if todayRow.LastNotifiedRatioMicros == nil || *todayRow.LastNotifiedRatioMicros != todayRatio {
@@ -539,9 +586,36 @@ func (s *Service) dispatchAlertsAsync(
 		}
 		loadCtx, cancelLoad := context.WithTimeout(baseCtx, postHTTPWriteTimeout)
 		channels, err := models.NewAlertChannelsModel(s.db).FindEnabledByIDsAndUser(loadCtx, channelIDs, site.UserId)
-		cancelLoad()
 		if err != nil {
+			cancelLoad()
 			logx.WithContext(baseCtx).Errorf("load bound alert channels for site=%s user=%s: %v", site.Id, site.UserId, err)
+			return
+		}
+		if len(channels) == 0 {
+			cancelLoad()
+			return
+		}
+
+		if skipReason := resolveAlertSkipReason(site.Muted, notifyEnabled); skipReason != "" {
+			cancelLoad()
+			for _, item := range alerts {
+				for _, ch := range channels {
+					s.deliverSkippedAlert(baseCtx, reqID, site, ch, item, skipReason)
+				}
+			}
+			return
+		}
+
+		notifyLang := s.loadUserNotifyLang(loadCtx, site.UserId)
+		cancelLoad()
+
+		// When aggregate_alerts is enabled and >=2 alerts occurred in one probe round for this site,
+		// send 1 aggregated summary per channel while persisting individual alert_deliveries rows per event
+		// (开启单站同轮聚合且本轮 >=2 条告警时，按渠道发 1 次汇总消息并为每条事件独立落盘投递记录)
+		if shouldAggregateAlerts(site.AggregateAlerts, len(alerts)) {
+			for _, ch := range channels {
+				s.deliverAggregatedAlerts(baseCtx, reqID, site, ch, alerts, notifyLang)
+			}
 			return
 		}
 
@@ -549,10 +623,39 @@ func (s *Service) dispatchAlertsAsync(
 		// (单条投递独立 15s 超时，不共享整批超时预算，防止慢渠道拖垮其余渠道)
 		for _, item := range alerts {
 			for _, ch := range channels {
-				s.deliverOneAlert(baseCtx, reqID, site, ch, item, notifyEnabled)
+				s.deliverOneAlert(baseCtx, reqID, site, ch, item, notifyLang)
 			}
 		}
 	}()
+}
+
+func (s *Service) deliverSkippedAlert(
+	baseCtx context.Context,
+	reqID string,
+	site models.MonitoredSites,
+	ch models.AlertChannels,
+	item pendingAlert,
+	skipReason string,
+) {
+	deliveriesModel := models.NewAlertDeliveriesModel(s.db)
+	eventID := item.event.Id
+	skipCtx, cancelSkip := context.WithTimeout(context.WithoutCancel(baseCtx), postHTTPWriteTimeout)
+	defer cancelSkip()
+	row := &models.AlertDeliveries{
+		UserId:       site.UserId,
+		RequestId:    reqID,
+		DispatchKey:  models.AlertEventDispatchKey(eventID, ch.Id),
+		AlertEventId: &eventID,
+		ChannelId:    ch.Id,
+		ChannelKind:  ch.Kind,
+		IsTest:       false,
+		Status:       domain.DeliveryStatusSkipped,
+		Attempts:     0,
+		LastError:    skipReason,
+	}
+	if _, err := deliveriesModel.InsertDedup(skipCtx, row); err != nil {
+		logx.WithContext(skipCtx).Errorf("insert skipped delivery event=%s channel=%s reason=%s: %v", eventID, ch.Id, skipReason, err)
+	}
 }
 
 func (s *Service) deliverOneAlert(
@@ -561,32 +664,11 @@ func (s *Service) deliverOneAlert(
 	site models.MonitoredSites,
 	ch models.AlertChannels,
 	item pendingAlert,
-	notifyEnabled bool,
+	lang domain.ResponseLanguage,
 ) {
 	deliveriesModel := models.NewAlertDeliveriesModel(s.db)
 	eventID := item.event.Id
 	dispatchKey := models.AlertEventDispatchKey(eventID, ch.Id)
-
-	if !notifyEnabled {
-		skipCtx, cancelSkip := context.WithTimeout(context.WithoutCancel(baseCtx), postHTTPWriteTimeout)
-		defer cancelSkip()
-		row := &models.AlertDeliveries{
-			UserId:       site.UserId,
-			RequestId:    reqID,
-			DispatchKey:  dispatchKey,
-			AlertEventId: &eventID,
-			ChannelId:    ch.Id,
-			ChannelKind:  ch.Kind,
-			IsTest:       false,
-			Status:       domain.DeliveryStatusSkipped,
-			Attempts:     0,
-			LastError:    "notify disabled",
-		}
-		if _, err := deliveriesModel.InsertDedup(skipCtx, row); err != nil {
-			logx.WithContext(skipCtx).Errorf("insert skipped delivery event=%s channel=%s: %v", eventID, ch.Id, err)
-		}
-		return
-	}
 
 	initCtx, cancelInit := context.WithTimeout(context.WithoutCancel(baseCtx), postHTTPWriteTimeout)
 	row := &models.AlertDeliveries{
@@ -614,7 +696,7 @@ func (s *Service) deliverOneAlert(
 	// strictly outside DB transactions and without holding per-site probe locks.
 	// (在事务外且不持单站探测锁的情况下，对瞬时外发失败执行有上限的退避重试，最多 3 次。)
 	attempts, sendErr := sendAlertWithRetry(baseCtx, s.deliveryBackoffs, perDeliveryTimeout, func(attemptCtx context.Context) error {
-		return s.notifier.SendAlert(attemptCtx, ch, site, item.event, item.candidates)
+		return s.notifier.SendAlertWithLang(attemptCtx, ch, site, item.event, item.candidates, lang)
 	})
 
 	writeCtx, cancelWrite := context.WithTimeout(context.WithoutCancel(baseCtx), postHTTPWriteTimeout)
@@ -642,6 +724,101 @@ func (s *Service) deliverOneAlert(
 	}
 	if uErr := deliveriesModel.UpdateOutcome(writeCtx, row.Id, domain.DeliveryStatusSent, attempts, &sentAt, ""); uErr != nil {
 		logx.WithContext(writeCtx).Errorf("update sent delivery %s: %v", row.Id, uErr)
+	}
+}
+
+type queuedAggregateDelivery struct {
+	item pendingAlert
+	row  models.AlertDeliveries
+}
+
+func (s *Service) deliverAggregatedAlerts(
+	baseCtx context.Context,
+	reqID string,
+	site models.MonitoredSites,
+	ch models.AlertChannels,
+	alerts []pendingAlert,
+	lang domain.ResponseLanguage,
+) {
+	deliveriesModel := models.NewAlertDeliveriesModel(s.db)
+	queued := make([]queuedAggregateDelivery, 0, len(alerts))
+
+	initCtx, cancelInit := context.WithTimeout(context.WithoutCancel(baseCtx), postHTTPWriteTimeout)
+	for _, item := range alerts {
+		eventID := item.event.Id
+		row := models.AlertDeliveries{
+			UserId:       site.UserId,
+			RequestId:    reqID,
+			DispatchKey:  models.AlertEventDispatchKey(eventID, ch.Id),
+			AlertEventId: &eventID,
+			ChannelId:    ch.Id,
+			ChannelKind:  ch.Kind,
+			IsTest:       false,
+			Status:       domain.DeliveryStatusPending,
+			Attempts:     0,
+		}
+		inserted, err := deliveriesModel.InsertDedup(initCtx, &row)
+		if err != nil {
+			logx.WithContext(baseCtx).Errorf("insert pending aggregated delivery event=%s channel=%s: %v", eventID, ch.Id, err)
+			continue
+		}
+		if inserted {
+			queued = append(queued, queuedAggregateDelivery{
+				item: item,
+				row:  row,
+			})
+		}
+	}
+	cancelInit()
+
+	if len(queued) == 0 {
+		return
+	}
+
+	payloadItems := make([]notifier.AlertPayloadItem, 0, len(queued))
+	for _, q := range queued {
+		payloadItems = append(payloadItems, notifier.AlertPayloadItem{
+			Event:      q.item.event,
+			Candidates: q.item.candidates,
+		})
+	}
+
+	attempts, sendErr := sendAlertWithRetry(baseCtx, s.deliveryBackoffs, perDeliveryTimeout, func(attemptCtx context.Context) error {
+		if len(payloadItems) == 1 {
+			return s.notifier.SendAlertWithLang(attemptCtx, ch, site, payloadItems[0].Event, payloadItems[0].Candidates, lang)
+		}
+		return s.notifier.SendAggregatedAlertsWithLang(attemptCtx, ch, site, payloadItems, lang)
+	})
+
+	writeCtx, cancelWrite := context.WithTimeout(context.WithoutCancel(baseCtx), postHTTPWriteTimeout)
+	defer cancelWrite()
+
+	if sendErr != nil {
+		safeErr := notifier.SafeErrorSummary(sendErr)
+		logx.WithContext(writeCtx).Errorf(
+			"aggregated alert delivery permanently failed site=%s channel=%s count=%d attempts=%d err=%s",
+			site.Id,
+			ch.Id,
+			len(queued),
+			attempts,
+			safeErr,
+		)
+		for _, q := range queued {
+			if uErr := deliveriesModel.UpdateOutcome(writeCtx, q.row.Id, domain.DeliveryStatusFailed, attempts, nil, safeErr); uErr != nil {
+				logx.WithContext(writeCtx).Errorf("update failed aggregated delivery %s: %v", q.row.Id, uErr)
+			}
+		}
+		return
+	}
+
+	sentAt := s.now()
+	if attempts > 1 {
+		logx.WithContext(writeCtx).Infof("aggregated alert delivery recovered on retry site=%s channel=%s count=%d attempts=%d", site.Id, ch.Id, len(queued), attempts)
+	}
+	for _, q := range queued {
+		if uErr := deliveriesModel.UpdateOutcome(writeCtx, q.row.Id, domain.DeliveryStatusSent, attempts, &sentAt, ""); uErr != nil {
+			logx.WithContext(writeCtx).Errorf("update sent aggregated delivery %s: %v", q.row.Id, uErr)
+		}
 	}
 }
 

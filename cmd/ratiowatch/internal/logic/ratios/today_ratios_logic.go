@@ -37,22 +37,25 @@ func (l *TodayRatiosLogic) TodayRatios(req *types.TodayRatiosReq) (resp *types.T
 		SiteID:   req.SiteId,
 		Filter:   req.Filter,
 		Query:    req.Q,
+		SortBy:   req.SortBy,
+		SortDir:  req.SortDir,
 		Page:     req.Page,
 		PageSize: req.PageSize,
 	})
 	if err != nil {
-		return nil, apperr.Client(l.Logger, err, "list today ratios site=%s filter=%s page=%d size=%d user=%s", req.SiteId, req.Filter, req.Page, req.PageSize, actor.UserID)
+		return nil, apperr.Client(l.Logger, err, "list today ratios site=%s filter=%s sort=%s:%s page=%d size=%d user=%s", req.SiteId, req.Filter, req.SortBy, req.SortDir, req.Page, req.PageSize, actor.UserID)
 	}
 	return &types.TodayRatiosResp{
 		BizDate:       out.BizDate,
 		YesterdayDate: out.YesterdayDate,
 		LastProbeAt:   dto.UnixPtr(out.LastProbeAt),
 		Counts: types.TodayRatioCounts{
-			Changed: out.Counts.Changed,
-			Up:      out.Counts.Up,
-			Down:    out.Counts.Down,
-			All:     out.Counts.All,
-			Missing: out.Counts.Missing,
+			Changed:  out.Counts.Changed,
+			Up:       out.Counts.Up,
+			Down:     out.Counts.Down,
+			All:      out.Counts.All,
+			Exceeded: out.Counts.Exceeded,
+			Missing:  out.Counts.Missing,
 		},
 		Items:    dto.TodayRatioItems(out.Items),
 		Total:    out.Total,

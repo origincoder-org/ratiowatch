@@ -1,0 +1,16 @@
+### ⚠️ <font color="warning">{{if eq (proto .Protocol) "Sub2API"}}Followed Group Delisted{{else}}Followed Group Missing or Renamed{{end}}</font>
+> Missing group `{{raw .GroupName}}` · {{if .Candidates}}Candidates **{{with index .Candidates 0}}{{raw .Name}} ({{ratio .RatioMicros}}×){{end}}**{{if gt (len .Candidates) 1}} and {{len .Candidates}} total{{end}}{{else if eq (proto .Protocol) "Sub2API"}}Group ID not found in upstream ratio response{{else}}No unfollowed candidate groups found{{end}}
+
+**Target**
+- Site: `{{raw .SiteHost}}` ({{raw (proto .Protocol)}})
+{{- if .SiteRemark}}
+- Remark: {{raw .SiteRemark}}
+{{- end}}
+- Missing Group: `{{raw .GroupName}}`
+
+**Details**
+- Reason: {{if eq (proto .Protocol) "Sub2API"}}This group ID was absent from the latest upstream response and may have been delisted.{{else}}This group name was absent from the latest upstream response and may have been renamed or delisted.{{end}}
+- Candidates: {{if .Candidates}}{{range $i, $c := .Candidates}}{{if $i}}, {{end}}{{if eq $i 0}}**{{raw $c.Name}} ({{ratio $c.RatioMicros}}×)**{{else}}{{raw $c.Name}} ({{ratio $c.RatioMicros}}×){{end}}{{end}}{{else}}None{{end}}
+
+> 💡 {{if eq (proto .Protocol) "Sub2API"}}Open the RatioWatch console to inspect available groups and remove or replace this group.{{else}}Open the RatioWatch console to verify if it was renamed and use One-Click Rebind to preserve 30-day history and threshold.{{end}}
+> <font color="comment">RatioWatch · {{whenEn .NotificationTime}} CST</font>
