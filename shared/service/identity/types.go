@@ -31,12 +31,45 @@ type LoginInput struct {
 // UserProfile is the domain view of a user returned by auth and profile flows
 // (认证与个人信息接口返回的用户领域视图)
 type UserProfile struct {
-	ID        string
-	Email     string
-	Nickname  string
-	Role      domain.UserRole
-	Status    domain.UserStatus
-	CreatedAt time.Time
+	ID         string
+	Email      string
+	Nickname   string
+	NotifyLang domain.ResponseLanguage
+	Role       domain.UserRole
+	Status     domain.UserStatus
+	CreatedAt  time.Time
+}
+
+// UpdateProfileInput carries optional self-service profile updates for PATCH /api/me
+// (用户自助修改资料与通知偏好入参)
+type UpdateProfileInput struct {
+	Nickname   *string
+	NotifyLang *string
+}
+
+// ChangePasswordInput carries current and new plaintext passwords; never logged
+// (用户自助修改密码入参，严禁记日志)
+type ChangePasswordInput struct {
+	CurrentPassword string
+	NewPassword     string
+}
+
+// ChangePasswordOutput reports how many other active sessions were revoked on password change
+// (修改密码成功后同步吊销的其他设备会话计数)
+type ChangePasswordOutput struct {
+	RevokedSessionCount int64
+}
+
+// SessionView is the safe domain view of one active auth session; token_hash is never included
+// (活跃登录会话的脱敏视图，绝不包含 token_hash)
+type SessionView struct {
+	ID         string
+	IP         string
+	UserAgent  string
+	CreatedAt  time.Time
+	LastSeenAt *time.Time
+	ExpiresAt  time.Time
+	IsCurrent  bool
 }
 
 // AuthResult is returned once on register or login; Token is the only time the raw session secret leaves the service
@@ -72,11 +105,12 @@ func toUserProfile(u *models.AuthUsers) UserProfile {
 		email = *u.Email
 	}
 	return UserProfile{
-		ID:        u.Id,
-		Email:     email,
-		Nickname:  u.Name,
-		Role:      u.Role,
-		Status:    u.Status,
-		CreatedAt: u.CreatedAt,
+		ID:         u.Id,
+		Email:      email,
+		Nickname:   u.Name,
+		NotifyLang: domain.NormalizeResponseLanguage(u.NotifyLang),
+		Role:       u.Role,
+		Status:     u.Status,
+		CreatedAt:  u.CreatedAt,
 	}
 }

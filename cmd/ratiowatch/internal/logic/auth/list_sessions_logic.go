@@ -3,10 +3,12 @@ package auth
 import (
 	"context"
 
+	"github.com/origincoder-org/ratiowatch/cmd/ratiowatch/internal/pkg/apperr"
+	"github.com/origincoder-org/ratiowatch/cmd/ratiowatch/internal/pkg/dto"
 	"github.com/origincoder-org/ratiowatch/cmd/ratiowatch/internal/svc"
 	"github.com/origincoder-org/ratiowatch/cmd/ratiowatch/internal/types"
-
 	"github.com/origincoder-org/ratiowatch/shared/bizerr"
+	"github.com/origincoder-org/ratiowatch/shared/request"
 	"github.com/zeromicro/go-zero/core/logx"
 )
 
@@ -26,5 +28,15 @@ func NewListSessionsLogic(ctx context.Context, svcCtx *svc.ServiceContext) *List
 }
 
 func (l *ListSessionsLogic) ListSessions() (resp *types.ListSessionsResp, err error) {
-	return nil, bizerr.NotImplemented // Not implemented yet (尚未实现)
+	actor, ok := request.ActorFrom(l.ctx)
+	if !ok || actor.UserID == "" {
+		return nil, apperr.Reject(l.Logger, bizerr.Unauthorized, "list sessions: missing authenticated actor")
+	}
+	items, err := l.svcCtx.Identity.ListSessions(l.ctx, actor)
+	if err != nil {
+		return nil, apperr.Client(l.Logger, err, "list sessions user %s", actor.UserID)
+	}
+	return &types.ListSessionsResp{
+		Items: dto.Sessions(items),
+	}, nil
 }

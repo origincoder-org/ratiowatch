@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/origincoder-org/ratiowatch/cmd/ratiowatch/internal/types"
+	"github.com/origincoder-org/ratiowatch/shared/domain"
 	"github.com/origincoder-org/ratiowatch/shared/service/identity"
 	"github.com/origincoder-org/ratiowatch/shared/service/monitor"
 	"github.com/origincoder-org/ratiowatch/shared/service/probe"
@@ -14,13 +15,32 @@ import (
 // UserProfile maps an identity.UserProfile to types.UserProfile (转换用户领域视图为 API DTO)
 func UserProfile(in identity.UserProfile) types.UserProfile {
 	return types.UserProfile{
-		Id:        in.ID,
-		Email:     in.Email,
-		Nickname:  in.Nickname,
-		Role:      in.Role.String(),
-		Status:    in.Status.String(),
-		CreatedAt: UnixTime(in.CreatedAt),
+		Id:         in.ID,
+		Email:      in.Email,
+		Nickname:   in.Nickname,
+		NotifyLang: string(domain.NormalizeResponseLanguage(string(in.NotifyLang))),
+		Role:       in.Role.String(),
+		Status:     in.Status.String(),
+		CreatedAt:  UnixTime(in.CreatedAt),
 	}
+}
+
+// Sessions maps identity.SessionView slice to a non-nil types.SessionItem slice
+// (批量转换活跃会话视图为非 nil API DTO，绝不包含令牌哈希)
+func Sessions(in []identity.SessionView) []types.SessionItem {
+	out := make([]types.SessionItem, 0, len(in))
+	for _, s := range in {
+		out = append(out, types.SessionItem{
+			Id:         s.ID,
+			Ip:         s.IP,
+			UserAgent:  s.UserAgent,
+			CreatedAt:  UnixTime(s.CreatedAt),
+			LastSeenAt: UnixPtr(s.LastSeenAt),
+			ExpiresAt:  UnixTime(s.ExpiresAt),
+			IsCurrent:  s.IsCurrent,
+		})
+	}
+	return out
 }
 
 // AuthResult maps an identity.AuthResult to types.AuthResp (转换认证结果为注册/登录响应 DTO)

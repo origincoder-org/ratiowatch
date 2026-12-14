@@ -3,10 +3,13 @@ package auth
 import (
 	"context"
 
+	"github.com/origincoder-org/ratiowatch/cmd/ratiowatch/internal/pkg/apperr"
+	"github.com/origincoder-org/ratiowatch/cmd/ratiowatch/internal/pkg/dto"
 	"github.com/origincoder-org/ratiowatch/cmd/ratiowatch/internal/svc"
 	"github.com/origincoder-org/ratiowatch/cmd/ratiowatch/internal/types"
-
 	"github.com/origincoder-org/ratiowatch/shared/bizerr"
+	"github.com/origincoder-org/ratiowatch/shared/request"
+	"github.com/origincoder-org/ratiowatch/shared/service/identity"
 	"github.com/zeromicro/go-zero/core/logx"
 )
 
@@ -26,5 +29,19 @@ func NewUpdateMeLogic(ctx context.Context, svcCtx *svc.ServiceContext) *UpdateMe
 }
 
 func (l *UpdateMeLogic) UpdateMe(req *types.UpdateMeReq) (resp *types.MeResp, err error) {
-	return nil, bizerr.NotImplemented // Not implemented yet (尚未实现)
+	actor, ok := request.ActorFrom(l.ctx)
+	if !ok || actor.UserID == "" {
+		return nil, apperr.Reject(l.Logger, bizerr.Unauthorized, "update me: missing authenticated actor")
+	}
+	out, err := l.svcCtx.Identity.UpdateProfile(l.ctx, actor, identity.UpdateProfileInput{
+		Nickname:   req.Nickname,
+		NotifyLang: req.NotifyLang,
+	})
+	if err != nil {
+		return nil, apperr.Client(l.Logger, err, "update me user %s", actor.UserID)
+	}
+	return &types.MeResp{
+		User:            dto.UserProfile(out.User),
+		ProxyConfigured: out.ProxyConfigured,
+	}, nil
 }
