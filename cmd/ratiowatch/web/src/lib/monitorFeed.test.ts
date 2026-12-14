@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_PAGE_SIZE, PAGE_SIZE_OPTIONS, buildPageTokens, computePaginationMeta } from './monitorFeed'
+import { SiteStatus } from '@/config/monitor'
+import {
+  DEFAULT_PAGE_SIZE,
+  PAGE_SIZE_OPTIONS,
+  buildPageTokens,
+  computePaginationMeta,
+  selectErrorSites,
+} from './monitorFeed'
 
 describe('monitorFeed helpers', () => {
   it('enforces minimum page size of 20 with 20 / 50 / 100 options', () => {
@@ -43,5 +50,16 @@ describe('monitorFeed helpers', () => {
     expect(buildPageTokens(1, 10)).toEqual([1, 2, 'ellipsis', 10])
     expect(buildPageTokens(5, 10)).toEqual([1, 'ellipsis', 4, 5, 6, 'ellipsis', 10])
     expect(buildPageTokens(10, 10)).toEqual([1, 'ellipsis', 9, 10])
+  })
+
+  it('filters error sites and orders by fail_streak descending then host ascending', () => {
+    const sites = [
+      { id: '1', host: 'ok.example.com', status: SiteStatus.Active, fail_streak: 0 },
+      { id: '2', host: 'zeta.example.com', status: SiteStatus.Error, fail_streak: 2 },
+      { id: '3', host: 'alpha.example.com', status: SiteStatus.Error, fail_streak: 5 },
+      { id: '4', host: 'beta.example.com', status: SiteStatus.Error, fail_streak: 2 },
+    ]
+    expect(selectErrorSites(sites).map((s) => s.id)).toEqual(['3', '4', '2'])
+    expect(selectErrorSites([sites[0]!])).toEqual([])
   })
 })

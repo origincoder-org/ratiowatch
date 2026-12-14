@@ -9,7 +9,13 @@ const theme = useTheme()
 </script>
 
 <template>
-  <button type="button" class="icon-btn" :aria-label="t('common.theme')" @click="theme.toggle">
+  <button
+    type="button"
+    class="icon-btn"
+    :aria-label="t('common.theme')"
+    :aria-pressed="theme.theme === Theme.Dark"
+    @click="theme.toggle"
+  >
     <Sun v-if="theme.theme === Theme.Dark" class="size-5" aria-hidden="true" />
     <Moon v-else class="size-5" aria-hidden="true" />
   </button>

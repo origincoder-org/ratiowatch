@@ -1,6 +1,6 @@
 import { defineComponent, watch } from 'vue'
 import { createMemoryHistory, createRouter, createWebHistory, type RouterHistory } from 'vue-router'
-import { currentLanguage, i18n, t } from '@/i18n'
+import { currentLanguage, i18n, syncLanguageFromQuery, t } from '@/i18n'
 import {
   buildAppPrefillQuery,
   buildHomeAuthUrl,
@@ -76,6 +76,7 @@ export function createAppRouter(
   })
 
   instance.beforeEach(async (to, from) => {
+    syncLanguageFromQuery(to.query.lang)
     const auth = useAuth()
 
     if (to.meta.requiresAuth) {

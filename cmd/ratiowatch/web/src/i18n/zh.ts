@@ -134,6 +134,8 @@ const zh = {
       footerBrand: '倍率监控服务 RatioWatch',
       footerLicense: 'MIT 开源',
       footerNoKey: '零 API Key 留存',
+      footerSites: '公开观察榜',
+      footerReports: '公开月报',
       footerGuide: '使用文档',
       footerDeploy: '部署手册',
       footerGithub: 'GitHub',
@@ -251,6 +253,13 @@ const zh = {
       siteMetaPending: '{protocol} · {count} 个关注分组 · 待采集',
       viewAllSites: '查看全部站点',
       manageGroups: '管理分组',
+      errorSitesSummary: '检测到 {count} 个站点采集异常',
+      errorSitesExpand: '展开全部 ({count})',
+      errorSitesCollapse: '收起列表',
+      errorSiteNoDetail: '最近探测失败，请检查站点连通性或接口路径',
+      inspectSite: '查看该站',
+      inspectSiteAria: '筛选并查看异常站点 {host}',
+      probeSiteAria: '立即重新探测 {host}',
       syncLatest: '最近同步 {time} · 每 5 分钟覆盖',
       colGroup: '分组',
       colSite: '站点',
@@ -807,12 +816,12 @@ const zh = {
         },
         turnstile: {
           enabled: {
-            label: '启用注册/登录人机验证',
-            hint: '关闭时前台零外部脚本加载；开启后需配齐 Site Key 与 Secret Key。',
+            label: '启用注册/登录/公开申诉人机验证',
+            hint: '开启后注册、登录与公开申诉提交强制校验 Turnstile 令牌，且需配齐 Site Key 与 Secret Key；关闭时前台零外部脚本加载。',
           },
           site_key: {
             label: 'Site Key',
-            hint: '公开站点密钥，通过 /api/auth/config 下发给登录注册弹框。',
+            hint: '公开站点密钥，通过 /api/auth/config 下发给登录、注册与公开申诉表单。',
             placeholder: '0x4AAAAAAA...',
           },
           secret_key: {
@@ -843,11 +852,19 @@ const zh = {
             label: '连续失败异常阈值（次）',
             hint: '范围 1–20 次，默认 3。',
           },
+          max_sites_per_user: {
+            label: '单用户监控站点上限',
+            hint: '单账号最多关注的未删除站点数，范围 0–1000（0 表示不限制），默认 50。',
+          },
         },
         notify: {
           enabled: {
             label: '启用定时告警外发',
             hint: '关闭后定时告警仅记录为已跳过，适合调试或维护窗口期。',
+          },
+          max_channels_per_user: {
+            label: '单用户报警渠道上限',
+            hint: '单账号最多配置的未删除报警渠道数，范围 0–200（0 表示不限制），默认 20。',
           },
         },
         proxy: {

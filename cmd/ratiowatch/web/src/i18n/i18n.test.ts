@@ -147,5 +147,7 @@ describe('i18n', () => {
     expect(t('monitor.sites.probeAlertPart', { alerts: 2 }, 2)).toBe('2 alerts sent')
     expect(t('monitor.page.summaryCompactSites', { sites: 1 }, 1)).toBe('1 site')
     expect(t('monitor.page.summaryCompactChanged', { changed: 1 }, 1)).toBe('1 group moved today')
+    expect(t('monitor.feed.errorSitesSummary', { count: 1 }, 1)).toBe('1 site has a probe error')
+    expect(t('monitor.feed.errorSitesSummary', { count: 3 }, 3)).toBe('3 sites have probe errors')
   })
 })

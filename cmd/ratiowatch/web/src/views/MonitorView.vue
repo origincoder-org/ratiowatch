@@ -131,6 +131,8 @@ const enabledChannelSummary = computed(() => {
 
 const isChinese = computed(() => currentLanguage() === SiteLanguage.Chinese)
 const homeHref = computed(() => (isChinese.value ? '/' : '/en'))
+const sitesHref = computed(() => (isChinese.value ? '/sites' : '/en/sites'))
+const reportsHref = computed(() => (isChinese.value ? '/reports' : '/en/reports'))
 const guideHref = computed(() => (isChinese.value ? '/guide' : '/en/guide'))
 const deployHref = computed(() => (isChinese.value ? '/deploy' : '/en/deploy'))
 
@@ -580,11 +582,39 @@ async function confirmDeleteSite() {
           </span>
         </div>
 
-        <div
-          class="inline-flex min-h-9 items-center gap-2 rounded-full border border-line bg-surface px-3.5 text-sm font-medium text-ink-secondary"
-        >
-          <Clock class="size-4 shrink-0 text-primary" aria-hidden="true" />
-          <span>{{ t('monitor.page.cadenceShort') }}</span>
+        <div class="flex flex-wrap items-center gap-2">
+          <!-- Mobile-only Alert Channels entry (< 640px) so users can reach channel setup without crowding top header -->
+          <button
+            type="button"
+            class="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-full border border-line-strong bg-surface px-3.5 text-sm font-semibold whitespace-nowrap text-ink transition-colors hover:border-line-hover hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none sm:hidden"
+            :aria-label="
+              enabledChannelCount > 0
+                ? t('monitor.page.channelsAriaActive', { n: enabledChannelCount })
+                : t('monitor.page.channelsAriaOff')
+            "
+            @click="openChannelsDialog(false)"
+          >
+            <span
+              class="status-dot"
+              :class="{ 'status-dot-muted': enabledChannelCount === 0 }"
+              aria-hidden="true"
+            />
+            <Bell class="size-4 shrink-0 text-muted" aria-hidden="true" />
+            <span>
+              {{
+                enabledChannelCount > 0
+                  ? t('monitor.page.channelsActive', { n: enabledChannelCount })
+                  : t('monitor.page.channelsOff')
+              }}
+            </span>
+          </button>
+
+          <div
+            class="inline-flex min-h-10 items-center gap-2 rounded-full border border-line bg-surface px-3.5 text-sm font-medium text-ink-secondary sm:min-h-9"
+          >
+            <Clock class="size-4 shrink-0 text-primary" aria-hidden="true" />
+            <span>{{ t('monitor.page.cadenceShort') }}</span>
+          </div>
         </div>
       </div>
 
@@ -823,16 +853,31 @@ async function confirmDeleteSite() {
           <span>{{ t('monitor.page.footerNoKey') }}</span>
         </div>
 
-        <nav class="flex flex-wrap items-center gap-4.5" :aria-label="t('monitor.page.footerNavAria')">
+        <nav
+          class="flex flex-wrap items-center gap-x-4.5 gap-y-2"
+          :aria-label="t('monitor.page.footerNavAria')"
+        >
+          <a
+            :href="sitesHref"
+            class="font-medium text-muted no-underline transition-colors hover:text-primary-active focus-visible:rounded-md focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none"
+          >
+            {{ t('monitor.page.footerSites') }}
+          </a>
+          <a
+            :href="reportsHref"
+            class="font-medium text-muted no-underline transition-colors hover:text-primary-active focus-visible:rounded-md focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none"
+          >
+            {{ t('monitor.page.footerReports') }}
+          </a>
           <a
             :href="guideHref"
-            class="font-medium text-muted no-underline transition-colors hover:text-primary-active"
+            class="font-medium text-muted no-underline transition-colors hover:text-primary-active focus-visible:rounded-md focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none"
           >
             {{ t('monitor.page.footerGuide') }}
           </a>
           <a
             :href="deployHref"
-            class="font-medium text-muted no-underline transition-colors hover:text-primary-active"
+            class="font-medium text-muted no-underline transition-colors hover:text-primary-active focus-visible:rounded-md focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none"
           >
             {{ t('monitor.page.footerDeploy') }}
           </a>

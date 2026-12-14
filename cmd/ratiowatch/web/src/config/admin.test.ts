@@ -82,6 +82,8 @@ describe('admin config helpers', () => {
       AdminSettingGroupName.Public,
     ])
     expect(ADMIN_SETTING_INT_RANGES['auth.session_ttl_seconds']).toEqual({ min: 1, max: 31536000 })
+    expect(ADMIN_SETTING_INT_RANGES['probe.max_sites_per_user']).toEqual({ min: 0, max: 1000 })
+    expect(ADMIN_SETTING_INT_RANGES['notify.max_channels_per_user']).toEqual({ min: 0, max: 200 })
   })
 
   it('validates site URLs, proxy URLs, Turnstile keys, and integer ranges', () => {
@@ -112,6 +114,13 @@ describe('admin config helpers', () => {
     expect(isIntInRange('300', 60, 86400)).toBe(true)
     expect(isIntInRange('59', 60, 86400)).toBe(false)
     expect(isIntInRange('86401', 60, 86400)).toBe(false)
+    expect(isIntInRange('0', 0, 1000)).toBe(true)
+    expect(isIntInRange('1000', 0, 1000)).toBe(true)
+    expect(isIntInRange('-1', 0, 1000)).toBe(false)
+    expect(isIntInRange('1001', 0, 1000)).toBe(false)
+    expect(isIntInRange('0', 0, 200)).toBe(true)
+    expect(isIntInRange('200', 0, 200)).toBe(true)
+    expect(isIntInRange('201', 0, 200)).toBe(false)
     expect(isIntInRange('12.5', 1, 60)).toBe(false)
     expect(isIntInRange('abc', 1, 60)).toBe(false)
   })

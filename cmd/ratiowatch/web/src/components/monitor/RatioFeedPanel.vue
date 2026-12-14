@@ -23,10 +23,17 @@ import {
   siteStatusLabel,
 } from '@/config/monitor'
 import { formatClockTime, formatMonthDay } from '@/lib/format'
-import { PAGE_SIZE_OPTIONS, type PageSize, buildPageTokens, computePaginationMeta } from '@/lib/monitorFeed'
+import {
+  PAGE_SIZE_OPTIONS,
+  type PageSize,
+  buildPageTokens,
+  computePaginationMeta,
+  selectErrorSites,
+} from '@/lib/monitorFeed'
 import { formatRatioMicros } from '@/lib/ratio'
 
 const SEARCH_DEBOUNCE_MS = 300
+const MAX_VISIBLE_ERROR_SITES = 3
 
 const props = defineProps<{
   items: TodayRatioItem[]
@@ -63,6 +70,7 @@ const { t } = useI18n()
 const localSearch = ref(props.searchQuery)
 const siteMenuOpen = ref(false)
 const siteMenuQuery = ref('')
+const errorSitesExpanded = ref(false)
 
 const sitePickerRef = ref<HTMLElement | null>(null)
 const siteTriggerRef = ref<HTMLButtonElement | null>(null)
@@ -109,6 +117,20 @@ function clearSearch() {
 
 const totalWatchedGroups = computed(() =>
   props.sites.reduce((sum, site) => sum + site.followed_groups.length, 0),
+)
+
+const errorSites = computed(() => selectErrorSites(props.sites))
+const visibleErrorSites = computed(() =>
+  errorSitesExpanded.value ? errorSites.value : errorSites.value.slice(0, MAX_VISIBLE_ERROR_SITES),
+)
+
+watch(
+  () => errorSites.value.length,
+  (len) => {
+    if (len <= MAX_VISIBLE_ERROR_SITES) {
+      errorSitesExpanded.value = false
+    }
+  },
 )
 
 const menuSites = computed(() => {
@@ -300,7 +322,9 @@ const emptyDesc = computed(() => {
                 class="status-dot"
                 :class="
                   !selectedSite
-                    ? 'status-dot-primary'
+                    ? errorSites.length > 0
+                      ? 'status-dot-danger'
+                      : 'status-dot-primary'
                     : siteNeedsAttention(selectedSite)
                       ? 'status-dot-danger'
                       : ''
@@ -486,7 +510,7 @@ const emptyDesc = computed(() => {
           <button
             type="button"
             class="btn btn-secondary btn-sm"
-            :disabled="probingSiteId === selectedSite.id"
+            :disabled="probingSiteId !== null"
             @click="emit('probeSite', selectedSite)"
           >
             <RefreshCw
@@ -516,10 +540,7 @@ const emptyDesc = computed(() => {
 
       <!-- Probe Error Notice (preserved when selected site is in error state) -->
       <div
-        v-if="
-          selectedSite.status === SiteStatus.Error &&
-          (selectedSite.last_error || selectedSite.fail_streak > 0)
-        "
+        v-if="selectedSite.status === SiteStatus.Error"
         role="alert"
         class="flex flex-wrap items-center gap-2 border-b border-danger-border bg-danger-soft px-4 py-2.5 text-sm text-danger-ink sm:px-5"
       >
@@ -527,9 +548,96 @@ const emptyDesc = computed(() => {
         <span v-if="selectedSite.fail_streak > 0" class="font-semibold whitespace-nowrap">
           {{ t('monitor.sites.failStreak', { n: selectedSite.fail_streak }) }}
         </span>
-        <span v-if="selectedSite.last_error" class="min-w-0 break-all">{{ selectedSite.last_error }}</span>
+        <span class="min-w-0 break-all">
+          {{ selectedSite.last_error || t('monitor.feed.errorSiteNoDetail') }}
+        </span>
       </div>
     </template>
+
+    <!-- Global Error Sites Alert Strip (surfaces probe failures immediately in "All sites" view) -->
+    <div
+      v-else-if="errorSites.length > 0"
+      role="alert"
+      class="border-b border-danger-border bg-danger-soft px-4 py-3 text-sm text-danger-ink sm:px-5"
+    >
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex min-w-0 items-center gap-2 font-semibold text-danger-ink">
+          <AlertTriangle class="size-4 shrink-0" aria-hidden="true" />
+          <span>
+            {{ t('monitor.feed.errorSitesSummary', { count: errorSites.length }, errorSites.length) }}
+          </span>
+        </div>
+
+        <button
+          v-if="errorSites.length > MAX_VISIBLE_ERROR_SITES"
+          type="button"
+          class="inline-flex min-h-8 cursor-pointer items-center rounded-lg border border-danger-border bg-surface/85 px-2.5 text-sm font-semibold whitespace-nowrap text-danger-ink transition-colors hover:bg-surface focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none"
+          :aria-expanded="errorSitesExpanded"
+          @click="errorSitesExpanded = !errorSitesExpanded"
+        >
+          {{
+            errorSitesExpanded
+              ? t('monitor.feed.errorSitesCollapse')
+              : t('monitor.feed.errorSitesExpand', { count: errorSites.length })
+          }}
+        </button>
+      </div>
+
+      <ul class="mt-2.5 flex flex-col gap-2" role="list">
+        <li
+          v-for="site in visibleErrorSites"
+          :key="site.id"
+          class="flex flex-col gap-2 rounded-row border border-danger-border/80 bg-surface/90 px-3 py-2 text-sm sm:flex-row sm:items-center sm:justify-between sm:gap-3"
+        >
+          <div class="flex min-w-0 flex-1 flex-col gap-1 sm:flex-row sm:items-center sm:gap-2.5">
+            <div class="flex min-w-0 shrink-0 flex-wrap items-center gap-2">
+              <span class="status-dot status-dot-danger" aria-hidden="true" />
+              <strong class="font-mono font-semibold break-all text-ink">{{ site.host }}</strong>
+              <span
+                v-if="site.fail_streak > 0"
+                class="inline-flex min-h-6 shrink-0 items-center rounded-badge border border-danger-border bg-danger-soft px-2 text-sm font-semibold whitespace-nowrap text-danger-ink tabular-nums"
+              >
+                {{ t('monitor.sites.failStreak', { n: site.fail_streak }) }}
+              </span>
+            </div>
+
+            <p
+              class="line-clamp-2 min-w-0 flex-1 text-sm break-words text-danger-ink sm:line-clamp-1"
+              :title="site.last_error || undefined"
+            >
+              {{ site.last_error || t('monitor.feed.errorSiteNoDetail') }}
+            </p>
+          </div>
+
+          <div class="flex shrink-0 flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              class="btn btn-secondary btn-sm"
+              :aria-label="t('monitor.feed.inspectSiteAria', { host: site.host })"
+              @click="emit('selectSite', site.id)"
+            >
+              {{ t('monitor.feed.inspectSite') }}
+            </button>
+            <button
+              type="button"
+              class="btn btn-secondary btn-sm"
+              :disabled="probingSiteId !== null"
+              :aria-label="t('monitor.feed.probeSiteAria', { host: site.host })"
+              @click="emit('probeSite', site)"
+            >
+              <RefreshCw
+                class="size-4 shrink-0"
+                :class="{ 'animate-spin': probingSiteId === site.id }"
+                aria-hidden="true"
+              />
+              <span>{{
+                probingSiteId === site.id ? t('monitor.sites.probing') : t('monitor.feed.probeNow')
+              }}</span>
+            </button>
+          </div>
+        </li>
+      </ul>
+    </div>
 
     <!-- Baseline Meta Strip -->
     <div

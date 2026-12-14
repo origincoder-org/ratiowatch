@@ -135,6 +135,8 @@ const en: Messages = {
       footerBrand: 'RatioWatch',
       footerLicense: 'MIT Open Source',
       footerNoKey: 'Zero API Key Storage',
+      footerSites: 'Public Directory',
+      footerReports: 'Monthly Reports',
       footerGuide: 'User Guide',
       footerDeploy: 'Deploy Guide',
       footerGithub: 'GitHub',
@@ -263,6 +265,14 @@ const en: Messages = {
         '{protocol} · {count} groups · pending | {protocol} · {count} group · pending | {protocol} · {count} groups · pending',
       viewAllSites: 'View all sites',
       manageGroups: 'Manage groups',
+      errorSitesSummary:
+        '{count} sites have probe errors | {count} site has a probe error | {count} sites have probe errors',
+      errorSitesExpand: 'Show all ({count})',
+      errorSitesCollapse: 'Show fewer',
+      errorSiteNoDetail: 'Latest probe failed — check site connectivity or endpoint path',
+      inspectSite: 'Inspect site',
+      inspectSiteAria: 'Filter and inspect {host}',
+      probeSiteAria: 'Probe {host} now',
       syncLatest: 'Last sync {time} · every 5 min',
       colGroup: 'Group',
       colSite: 'Site',
@@ -842,11 +852,11 @@ const en: Messages = {
         turnstile: {
           enabled: {
             label: 'Enable Turnstile Verification',
-            hint: 'Zero external scripts loaded when off; requires Site Key and Secret Key when enabled.',
+            hint: 'Enforces Turnstile on sign-up, sign-in, and public appeal submissions (requires Site Key and Secret Key); zero external scripts loaded when off.',
           },
           site_key: {
             label: 'Site Key',
-            hint: 'Public site key delivered via /api/auth/config to the sign-in and sign-up dialogs.',
+            hint: 'Public site key delivered via /api/auth/config to sign-in, sign-up, and public appeal forms.',
             placeholder: '0x4AAAAAAA...',
           },
           secret_key: {
@@ -877,11 +887,19 @@ const en: Messages = {
             label: 'Max Fail Streak',
             hint: 'Range 1–20 consecutive failures, default 3.',
           },
+          max_sites_per_user: {
+            label: 'Max Watched Sites per User',
+            hint: 'Maximum active watched sites per account. Range 0–1000 (0 = unlimited), default 50.',
+          },
         },
         notify: {
           enabled: {
             label: 'Enable Outbound Alerts',
             hint: 'Skip scheduled outbound alerts during maintenance or staging windows.',
+          },
+          max_channels_per_user: {
+            label: 'Max Alert Channels per User',
+            hint: 'Maximum active alert channels per account. Range 0–200 (0 = unlimited), default 20.',
           },
         },
         proxy: {

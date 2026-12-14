@@ -1,3 +1,5 @@
+import { SiteStatus } from '@/config/monitor'
+
 // Supported server-backed page sizes for the ratio comparison table; minimum is 20
 // (倍率对比表统一分页档位，与全系统默认 20 条/页对齐)
 export const PAGE_SIZE_OPTIONS = [20, 50, 100] as const
@@ -63,4 +65,19 @@ export function buildPageTokens(currentPage: number, totalPages: number): PageTo
   if (windowEnd < total - 1) tokens.push('ellipsis')
   tokens.push(total)
   return tokens
+}
+
+export interface ErrorSiteLike {
+  status: SiteStatus
+  fail_streak: number
+  host: string
+}
+
+// Extract sites currently in error state, ordered by highest consecutive failure streak first
+// (筛选采集异常站点，按连续失败次数降序、域名升序排列，优先暴露持续失联站点)
+export function selectErrorSites<T extends ErrorSiteLike>(sites: readonly T[]): T[] {
+  return sites
+    .filter((site) => site.status === SiteStatus.Error)
+    .slice()
+    .sort((a, b) => b.fail_streak - a.fail_streak || a.host.localeCompare(b.host))
 }

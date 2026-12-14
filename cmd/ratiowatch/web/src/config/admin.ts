@@ -104,6 +104,8 @@ export const ADMIN_SETTING_INT_RANGES: Readonly<Record<string, SettingIntRange>>
   'probe.interval_seconds': { min: 60, max: 86400 },
   'probe.timeout_seconds': { min: 3, max: 60 },
   'probe.max_fail_streak': { min: 1, max: 20 },
+  'probe.max_sites_per_user': { min: 0, max: 1000 },
+  'notify.max_channels_per_user': { min: 0, max: 200 },
   'public.probe_interval_seconds': { min: 1800, max: 86400 },
   'public.recheck_cooldown_seconds': { min: 60, max: 3600 },
   'public.snapshot_rate_limit_per_min': { min: 1, max: 60 },
