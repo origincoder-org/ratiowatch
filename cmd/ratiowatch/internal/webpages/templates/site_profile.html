@@ -27,7 +27,16 @@
       <div class="doc-hero-actions">
         <button type="button" class="btn btn-secondary" data-public-recheck="{{$p.Host}}">{{$p.RecheckBtnLabel}}</button>
         <button type="button" class="btn btn-soft" data-export-share-card data-share-payload="{{$p.ExportJSON}}">{{$p.ExportBtnLabel}}</button>
-        <a class="btn btn-primary" href="{{$p.WatchHref}}" data-auth-trigger="register">{{$p.WatchBtnLabel}}</a>
+        <a
+          class="btn btn-primary"
+          href="{{$p.WatchHref}}"
+          data-auth-trigger="register"
+          data-auth-cta
+          data-guest-href="{{$p.WatchHref}}"
+          data-guest-label="{{$p.WatchBtnLabel}}"
+          data-authed-href="{{$p.WatchAuthedHref}}"
+          data-authed-label="{{$p.WatchAuthedLabel}}"
+        >{{$p.WatchBtnLabel}}</a>
       </div>
     </div>
   </div>

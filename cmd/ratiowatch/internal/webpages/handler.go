@@ -94,10 +94,10 @@ type pageViewData struct {
 	Gone         *GonePageData
 }
 
-// Inline FOUC-prevention script applying stored light/dark theme and optimistic auth state before first paint,
-// defaulting to light and guest when unset so crawlers and first-time visitors see the clean public layout.
-// (首屏渲染前同步已保存主题与登录态标记防闪烁；未设置时默认浅色主题与未登录导航)
-const themeInitScript = `<script>(function(){try{var t=localStorage.getItem('app_theme');if(t==='dark'){document.documentElement.dataset.theme='dark';var m=document.querySelector('meta[name="color-scheme"]');if(m)m.content='dark';var tc=document.querySelector('meta[name="theme-color"]');if(tc)tc.content='#0d1117';}else{document.documentElement.dataset.theme='light';var m2=document.querySelector('meta[name="color-scheme"]');if(m2)m2.content='light';}}catch(e){}try{var tok=localStorage.getItem('app_token');if(tok&&tok.trim()){document.documentElement.dataset.authed='1';}}catch(e){}})();</script>`
+// Inline FOUC-prevention script applying stored light/dark theme (falling back to prefers-color-scheme)
+// and optimistic auth state before first paint so SSR pages stay visually aligned with the SPA console.
+// (首屏渲染前同步已保存主题并兜底跟随系统配色，同时恢复登录态标记防闪烁，确保与控制台跳转零闪切。)
+const themeInitScript = `<script>(function(){try{var t=localStorage.getItem('app_theme');var mode=(t==='dark'||t==='light')?t:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');document.documentElement.dataset.theme=mode;var m=document.querySelector('meta[name="color-scheme"]');if(m)m.content=mode;var tc=document.querySelector('meta[name="theme-color"]');if(tc)tc.content=mode==='dark'?'#0d1117':'#f6f7f9';}catch(e){}try{var tok=localStorage.getItem('app_token');if(tok&&tok.trim()){document.documentElement.dataset.authed='1';}}catch(e){}})();</script>`
 
 var tmplFuncs = template.FuncMap{
 	"formatRatio":    FormatRatioMicros,
@@ -998,6 +998,8 @@ func parsePublicSiteFilter(q url.Values) PublicSiteFilter {
 		sortBy = "observed"
 	case "changes":
 		sortBy = "changes"
+	case "median_asc":
+		sortBy = "median_asc"
 	case "latest", "recent":
 		sortBy = "latest"
 	default:

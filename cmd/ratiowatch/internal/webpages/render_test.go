@@ -2180,3 +2180,81 @@ func TestHeadingOutlineMonotonicAndEmptyReportsMethodology(t *testing.T) {
 		})
 	}
 }
+
+func TestP0SSRParityAppealTurnstileAndMedianSort(t *testing.T) {
+	// 1. parsePublicSiteFilter supports median_asc
+	f := parsePublicSiteFilter(url.Values{"sort": []string{"median_asc"}})
+	if f.Sort != "median_asc" {
+		t.Fatalf("parsePublicSiteFilter(sort=median_asc) = %q, want median_asc", f.Sort)
+	}
+
+	// 2. Theme init script falls back to prefers-color-scheme: dark
+	if !strings.Contains(themeInitScript, "prefers-color-scheme: dark") {
+		t.Fatalf("themeInitScript missing prefers-color-scheme fallback")
+	}
+
+	data := newTestPublicData()
+	h := New(stubSiteConfig{publicURL: "https://ratiowatch.org"}).WithPublicData(data)
+
+	// 3. Layout nav includes /reports, logout button, string appeal_type enum values, and appeal Turnstile slot
+	recSites := httptest.NewRecorder()
+	h.ServeHTTP(recSites, httptest.NewRequest(http.MethodGet, "https://ratiowatch.org/sites?sort=median_asc", nil))
+	if recSites.Code != http.StatusOK {
+		t.Fatalf("GET /sites?sort=median_asc status = %d, want 200", recSites.Code)
+	}
+	sitesHTML := recSites.Body.String()
+	for _, want := range []string{
+		`href="/reports"`,
+		`id="header-logout-btn"`,
+		`id="mobile-logout-btn"`,
+		`data-logout-trigger`,
+		`auth-authed-mobile`,
+		`data-lang-switch="en"`,
+		`data-register-only`,
+		`id="auth-footer-switch"`,
+		`<option value="data_dispute">`,
+		`<option value="takedown_request">`,
+		`<option value="official_claim">`,
+		`id="appeal-turnstile-slot"`,
+		`<option value="median_asc" selected>`,
+	} {
+		if !strings.Contains(sitesHTML, want) {
+			t.Errorf("GET /sites missing expected markup %q", want)
+		}
+	}
+	if !strings.Contains(siteCSS, ".header-logout-btn") || !strings.Contains(siteCSS, ":root[data-authed='1'] .auth-authed-mobile") {
+		t.Errorf("site.css missing responsive logout rules for mobile header overflow prevention")
+	}
+	if !strings.Contains(siteJS, `querySelectorAll('[data-logout-trigger]')`) {
+		t.Errorf("site.js missing unified [data-logout-trigger] logout binding")
+	}
+	for _, forbidden := range []string{`<option value="10">`, `<option value="20">`, `<option value="30">`} {
+		if strings.Contains(sitesHTML, forbidden) {
+			t.Errorf("GET /sites still contains legacy numeric appeal_type option %q", forbidden)
+		}
+	}
+
+	// 4. EN /en/sites includes /en/reports and median_asc option
+	recSitesEN := httptest.NewRecorder()
+	h.ServeHTTP(recSitesEN, httptest.NewRequest(http.MethodGet, "https://ratiowatch.org/en/sites?sort=median_asc", nil))
+	if recSitesEN.Code != http.StatusOK {
+		t.Fatalf("GET /en/sites status = %d, want 200", recSitesEN.Code)
+	}
+	sitesENHTML := recSitesEN.Body.String()
+	if !strings.Contains(sitesENHTML, `href="/en/reports"`) || !strings.Contains(sitesENHTML, `Sort by Median Ratio`) {
+		t.Errorf("GET /en/sites missing EN reports nav or median_asc label")
+	}
+
+	// 5. /site/:host and /r/:id Watch CTAs expose data-auth-cta with /app?prefill_host=... for logged-in direct jump
+	for _, route := range []string{"/site/relay-alpha.example", "/r/8kP2mX9a"} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "https://ratiowatch.org"+route, nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s status = %d, want 200", route, rec.Code)
+		}
+		body := rec.Body.String()
+		if !strings.Contains(body, `data-auth-cta`) || !strings.Contains(body, `data-authed-href="/app?`) || !strings.Contains(body, `prefill_host=relay-alpha.example`) {
+			t.Errorf("GET %s Watch CTA missing logged-in /app prefill attributes", route)
+		}
+	}
+}

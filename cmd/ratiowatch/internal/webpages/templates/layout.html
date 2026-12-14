@@ -61,13 +61,14 @@
 
       <nav class="main-nav" aria-label="{{.Nav.MainNavAria}}">
         <a class="nav-link" href="{{.Nav.SitesHref}}"{{if eq .ActiveNav "sites"}} aria-current="page"{{end}}>{{.Nav.SitesLabel}}</a>
+        <a class="nav-link" href="{{.Nav.ReportsHref}}"{{if eq .ActiveNav "reports"}} aria-current="page"{{end}}>{{.Nav.ReportsLabel}}</a>
         <a class="nav-link" href="{{.Nav.GuideHref}}"{{if eq .ActiveNav "guide"}} aria-current="page"{{end}}>{{.Nav.GuideLabel}}</a>
         <a class="nav-link" href="{{.Nav.DeployHref}}"{{if eq .ActiveNav "deploy"}} aria-current="page"{{end}}>{{.Nav.DeployLabel}}</a>
         <a class="nav-link" href="{{.Nav.GitHubHref}}" target="_blank" rel="noopener noreferrer">GitHub</a>
       </nav>
 
       <div class="header-actions">
-        <a class="icon-control" href="{{.Nav.LangSwitchHref}}" hreflang="{{.Nav.LangSwitchCode}}" aria-label="{{.Nav.LangSwitchAria}}">{{.Nav.LangSwitchLabel}}</a>
+        <a class="icon-control" href="{{.Nav.LangSwitchHref}}" hreflang="{{.Nav.LangSwitchCode}}" data-lang-switch="{{.Nav.LangSwitchCode}}" aria-label="{{.Nav.LangSwitchAria}}">{{.Nav.LangSwitchLabel}}</a>
         <button
           type="button"
           id="theme-toggle"
@@ -87,10 +88,19 @@
           </svg>
         </button>
         <a class="btn btn-sm btn-secondary header-login-desktop auth-guest-only" href="/login" data-auth-trigger="login">{{.Nav.LoginLabel}}</a>
-        <a class="btn btn-sm btn-primary auth-guest-only" href="/register" data-auth-trigger="register">{{.Nav.RegisterLabel}}</a>
+        <a class="btn btn-sm btn-primary auth-guest-only" href="/register" data-auth-trigger="register" data-register-only>{{.Nav.RegisterLabel}}</a>
         <div class="header-auth-controls" id="header-auth-controls" hidden>
           <span class="header-user-pill" id="header-user-label" hidden></span>
           <a class="btn btn-sm btn-primary" id="header-console-btn" href="/app" aria-label="{{.Nav.ConsoleAria}}">{{.Nav.ConsoleLabel}}</a>
+          <button
+            type="button"
+            class="btn btn-sm btn-secondary header-logout-btn"
+            id="header-logout-btn"
+            data-logout-trigger
+            aria-label="{{.Nav.LogoutAria}}"
+            data-idle-label="{{.Nav.LogoutLabel}}"
+            data-busy-label="{{.Nav.LoggingOutLabel}}"
+          >{{.Nav.LogoutLabel}}</button>
         </div>
       </div>
     </div>
@@ -98,10 +108,20 @@
     <nav class="mobile-subnav" aria-label="{{.Nav.MobileNavAria}}">
       <div class="container mobile-subnav-inner">
         <a class="nav-link" href="{{.Nav.SitesHref}}"{{if eq .ActiveNav "sites"}} aria-current="page"{{end}}>{{.Nav.SitesLabel}}</a>
+        <a class="nav-link" href="{{.Nav.ReportsHref}}"{{if eq .ActiveNav "reports"}} aria-current="page"{{end}}>{{.Nav.ReportsLabel}}</a>
         <a class="nav-link" href="{{.Nav.GuideHref}}"{{if eq .ActiveNav "guide"}} aria-current="page"{{end}}>{{.Nav.GuideLabel}}</a>
         <a class="nav-link" href="{{.Nav.DeployHref}}"{{if eq .ActiveNav "deploy"}} aria-current="page"{{end}}>{{.Nav.DeployLabel}}</a>
         <a class="nav-link" href="{{.Nav.GitHubHref}}" target="_blank" rel="noopener noreferrer">GitHub</a>
         <a class="nav-link auth-guest-only" href="/login" data-auth-trigger="login">{{.Nav.LoginLabel}}</a>
+        <button
+          type="button"
+          class="nav-link mobile-logout-btn auth-authed-mobile"
+          id="mobile-logout-btn"
+          data-logout-trigger
+          aria-label="{{.Nav.LogoutAria}}"
+          data-idle-label="{{.Nav.LogoutLabel}}"
+          data-busy-label="{{.Nav.LoggingOutLabel}}"
+        >{{.Nav.LogoutLabel}}</button>
       </div>
     </nav>
   </header>
@@ -203,6 +223,7 @@
     data-turnstile-load-failed="{{.AuthModal.TurnstileLoadFailed}}"
     data-turnstile-misconfigured="{{.AuthModal.TurnstileMisconfigured}}"
     data-turnstile-retry="{{.AuthModal.TurnstileRetry}}"
+    data-register-disabled-notice="{{.AuthModal.RegisterDisabledNotice}}"
   >
     <div class="auth-modal-grid">
       <aside class="auth-aside">
@@ -353,7 +374,7 @@
           <button type="submit" id="auth-submit-btn" class="btn btn-primary auth-submit-btn">{{.AuthModal.LoginSubmit}}</button>
         </form>
 
-        <div class="auth-footer-switch">
+        <div id="auth-footer-switch" class="auth-footer-switch">
           <span id="auth-switch-hint">{{.AuthModal.SwitchToRegisterHint}}</span>
           <button type="button" id="auth-switch-btn" class="auth-switch-link">{{.AuthModal.SwitchToRegisterBtn}}</button>
         </div>
@@ -373,6 +394,12 @@
     data-err-reason="{{.AppealModal.ErrReasonRequired}}"
     data-err-contact="{{.AppealModal.ErrContactRequired}}"
     data-err-network="{{.AppealModal.ErrNetwork}}"
+    data-turnstile-loading="{{.AuthModal.TurnstileLoading}}"
+    data-turnstile-required="{{.AuthModal.TurnstileRequired}}"
+    data-turnstile-expired="{{.AuthModal.TurnstileExpired}}"
+    data-turnstile-load-failed="{{.AuthModal.TurnstileLoadFailed}}"
+    data-turnstile-misconfigured="{{.AuthModal.TurnstileMisconfigured}}"
+    data-turnstile-retry="{{.AuthModal.TurnstileRetry}}"
   >
     <div class="appeal-modal-inner">
       <div class="auth-main-top">
@@ -395,9 +422,9 @@
         <div class="auth-field">
           <label class="auth-label" for="appeal-type">{{.AppealModal.TypeLabel}}</label>
           <select id="appeal-type" name="appeal_type" class="auth-input">
-            <option value="10">{{.AppealModal.TypeDispute}}</option>
-            <option value="20">{{.AppealModal.TypeTakedown}}</option>
-            <option value="30">{{.AppealModal.TypeClaim}}</option>
+            <option value="data_dispute">{{.AppealModal.TypeDispute}}</option>
+            <option value="takedown_request">{{.AppealModal.TypeTakedown}}</option>
+            <option value="official_claim">{{.AppealModal.TypeClaim}}</option>
           </select>
         </div>
         <div class="auth-field">
@@ -407,6 +434,19 @@
         <div class="auth-field">
           <label class="auth-label" for="appeal-contact">{{.AppealModal.ContactLabel}}</label>
           <input id="appeal-contact" name="contact" type="text" class="auth-input" autocomplete="email" required placeholder="{{.AppealModal.ContactPlaceholder}}">
+        </div>
+        <div id="appeal-turnstile-slot" class="auth-field auth-turnstile-slot" hidden>
+          <div class="auth-turnstile-head">
+            <span class="auth-label">{{.AuthModal.TurnstileLabel}}</span>
+          </div>
+          <div id="appeal-turnstile-box" class="auth-turnstile-box">
+            <div id="appeal-turnstile-widget" class="auth-turnstile-widget"></div>
+            <div id="appeal-turnstile-status" class="auth-turnstile-status" hidden>
+              <span id="appeal-turnstile-status-text" class="auth-turnstile-status-text"></span>
+              <button type="button" id="appeal-turnstile-retry" class="auth-turnstile-retry" hidden>{{.AuthModal.TurnstileRetry}}</button>
+            </div>
+          </div>
+          <span id="appeal-turnstile-err" class="auth-field-error" role="alert" hidden></span>
         </div>
         <div id="appeal-form-err" class="auth-form-error" role="alert" hidden></div>
         <div id="appeal-form-ok" class="appeal-form-ok" role="status" hidden></div>

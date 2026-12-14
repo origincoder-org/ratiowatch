@@ -1,11 +1,46 @@
 (() => {
   // =========================================================================
-  // 1. Theme Toggle (synced with Vue console localStorage key `app_theme`)
+  // 1. Theme & Language Sync (synced with Vue console `app_theme` & `app_lang`)
   // =========================================================================
   const THEME_KEY = 'app_theme';
+  const LANGUAGE_KEY = 'app_lang';
   const themeBtn = document.getElementById('theme-toggle');
   const colorSchemeMeta = document.querySelector('meta[name="color-scheme"]');
   const themeColorMeta = document.querySelector('meta[name="theme-color"]');
+  const darkMediaQuery =
+    typeof window.matchMedia === 'function'
+      ? window.matchMedia('(prefers-color-scheme: dark)')
+      : null;
+
+  function readStoredTheme() {
+    try {
+      const raw = localStorage.getItem(THEME_KEY);
+      if (raw === 'dark' || raw === 'light') return raw;
+    } catch {
+      // Storage blocked; fall back to system preference
+    }
+    return '';
+  }
+
+  function resolveTheme() {
+    const stored = readStoredTheme();
+    if (stored) return stored;
+    if (darkMediaQuery && darkMediaQuery.matches) return 'dark';
+    return 'light';
+  }
+
+  function currentSiteLang() {
+    return (document.documentElement.lang || '').toLowerCase().startsWith('en') ? 'en' : 'zh';
+  }
+
+  function persistLanguage(lang) {
+    const normalized = String(lang || '').toLowerCase().startsWith('en') ? 'en' : 'zh';
+    try {
+      localStorage.setItem(LANGUAGE_KEY, normalized);
+    } catch {
+      // Persistence blocked; continue navigation
+    }
+  }
 
   function applyTheme(next) {
     const mode = next === 'dark' ? 'dark' : 'light';
@@ -25,7 +60,7 @@
     }
   }
 
-  applyTheme(document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
+  applyTheme(resolveTheme());
 
   themeBtn?.addEventListener('click', () => {
     const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
@@ -37,12 +72,43 @@
     }
   });
 
+  if (darkMediaQuery) {
+    const onSystemThemeChange = () => {
+      if (!readStoredTheme()) {
+        applyTheme(resolveTheme());
+      }
+    };
+    if (typeof darkMediaQuery.addEventListener === 'function') {
+      darkMediaQuery.addEventListener('change', onSystemThemeChange);
+    } else if (typeof darkMediaQuery.addListener === 'function') {
+      darkMediaQuery.addListener(onSystemThemeChange);
+    }
+  }
+
+  // Persist language choice to localStorage['app_lang'] when switching language or entering /app console
+  // (切换语言或进入 /app 控制台时将语言同步写入 localStorage['app_lang']，与 SPA 控制台无缝衔接)
+  document.addEventListener('click', (event) => {
+    const langLink = event.target?.closest?.('a[data-lang-switch], a[hreflang]');
+    if (langLink) {
+      const code = langLink.dataset.langSwitch || langLink.getAttribute('hreflang') || '';
+      if (code) persistLanguage(code);
+      return;
+    }
+    const appLink = event.target?.closest?.('a[href]');
+    if (!appLink) return;
+    const rawHref = appLink.getAttribute('href') || '';
+    if (rawHref === '/app' || rawHref.startsWith('/app?') || rawHref.startsWith('/app/')) {
+      persistLanguage(currentSiteLang());
+    }
+  });
+
   // =========================================================================
   // 1b. Auth-Aware Header & CTA Verification (synced with Vue `app_token`)
   // =========================================================================
   const TOKEN_KEY = 'app_token';
   const headerAuthControls = document.getElementById('header-auth-controls');
   const headerUserLabel = document.getElementById('header-user-label');
+  const logoutTriggers = Array.from(document.querySelectorAll('[data-logout-trigger]'));
   const authCtaLinks = Array.from(document.querySelectorAll('a[data-auth-cta]'));
   let isAuthenticated = false;
   let authVerifySeq = 0;
@@ -165,12 +231,56 @@
   }
 
   window.addEventListener('storage', (event) => {
-    if (event.key === THEME_KEY) {
-      applyTheme(event.newValue === 'dark' ? 'dark' : 'light');
+    if (event.key === THEME_KEY || event.key === null) {
+      applyTheme(resolveTheme());
     }
     if (event.key === TOKEN_KEY || event.key === null) {
       verifyStoredSession();
     }
+  });
+
+  let logoutBusy = false;
+  async function handleLogout() {
+    if (logoutBusy) return;
+    logoutBusy = true;
+    const prevLabels = logoutTriggers.map((btn) => btn.dataset.idleLabel || btn.textContent || '');
+    logoutTriggers.forEach((btn) => {
+      btn.disabled = true;
+      if (btn.dataset.busyLabel) {
+        btn.textContent = btn.dataset.busyLabel;
+      }
+    });
+    const token = readStoredToken();
+    try {
+      if (token) {
+        await fetch('/api/auth/logout', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Accept-Language': document.documentElement.lang || 'zh-CN',
+          },
+        });
+      }
+    } catch {
+      // Clear local session regardless of network failure
+    } finally {
+      try {
+        localStorage.removeItem(TOKEN_KEY);
+      } catch {
+        // Storage blocked
+      }
+      applyGuestState();
+      logoutTriggers.forEach((btn, idx) => {
+        btn.disabled = false;
+        btn.textContent = prevLabels[idx];
+      });
+      logoutBusy = false;
+      window.location.reload();
+    }
+  }
+
+  logoutTriggers.forEach((btn) => {
+    btn.addEventListener('click', handleLogout);
   });
 
   window.addEventListener('pageshow', (event) => {
@@ -1205,6 +1315,7 @@
   const authTurnstileErr = document.getElementById('auth-turnstile-err');
   const authFormErr = document.getElementById('auth-form-err');
   const authSubmitBtn = document.getElementById('auth-submit-btn');
+  const authFooterSwitch = document.getElementById('auth-footer-switch');
   const authSwitchHint = document.getElementById('auth-switch-hint');
   const authSwitchBtn = document.getElementById('auth-switch-btn');
 
@@ -1309,19 +1420,130 @@
   let turnstileRenderedAction = '';
   let turnstileRenderedSiteKey = '';
 
+  function currentTurnstileTheme() {
+    return document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
+  }
+
+  function currentTurnstileLang() {
+    return (document.documentElement.lang || '').toLowerCase().startsWith('en') ? 'en' : 'zh-cn';
+  }
+
+  function applyRegisterEnabledUI() {
+    const disabled = authConfig.loaded && !authConfig.registerEnabled;
+    if (disabled) {
+      document.documentElement.dataset.registerDisabled = '1';
+      if (authFooterSwitch) authFooterSwitch.setAttribute('hidden', '');
+    } else {
+      delete document.documentElement.dataset.registerDisabled;
+      if (authFooterSwitch) authFooterSwitch.removeAttribute('hidden');
+    }
+  }
+
+  async function fetchAuthConfig(force = false) {
+    if (!force && authConfig.loaded) return authConfig;
+    if (!force && authConfigPromise) return authConfigPromise;
+    const req = (async () => {
+      const resp = await fetch('/api/auth/config', {
+        method: 'GET',
+        cache: 'no-store',
+        headers: {
+          'Accept-Language': document.documentElement.lang || 'zh-CN',
+        },
+      });
+      if (!resp.ok) {
+        throw new Error(`auth config http ${resp.status}`);
+      }
+      const body = await resp.json();
+      authConfig.loaded = true;
+      authConfig.registerEnabled =
+        body && typeof body.register_enabled === 'boolean' ? body.register_enabled : true;
+      authConfig.turnstileEnabled = Boolean(body && body.turnstile_enabled);
+      authConfig.turnstileSiteKey =
+        body && typeof body.turnstile_site_key === 'string' ? body.turnstile_site_key.trim() : '';
+      applyRegisterEnabledUI();
+      return authConfig;
+    })();
+    authConfigPromise = req;
+    try {
+      return await req;
+    } finally {
+      if (authConfigPromise === req) authConfigPromise = null;
+    }
+  }
+
+  function loadTurnstileScript() {
+    if (window.turnstile && typeof window.turnstile.render === 'function') {
+      return Promise.resolve(window.turnstile);
+    }
+    if (turnstileScriptPromise) return turnstileScriptPromise;
+
+    const p = new Promise((resolve, reject) => {
+      const existing = document.getElementById(TURNSTILE_SCRIPT_ID);
+      if (existing && existing.dataset.failed === '1') {
+        existing.remove();
+      }
+      let script = document.getElementById(TURNSTILE_SCRIPT_ID);
+      let settled = false;
+      const timer = window.setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        if (script) script.dataset.failed = '1';
+        reject(new Error('turnstile script load timeout'));
+      }, TURNSTILE_LOAD_TIMEOUT_MS);
+
+      function finishOk() {
+        if (settled) return;
+        if (window.turnstile && typeof window.turnstile.render === 'function') {
+          settled = true;
+          window.clearTimeout(timer);
+          resolve(window.turnstile);
+        } else {
+          settled = true;
+          window.clearTimeout(timer);
+          if (script) script.dataset.failed = '1';
+          reject(new Error('turnstile api unavailable'));
+        }
+      }
+
+      function finishErr() {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        if (script) script.dataset.failed = '1';
+        reject(new Error('turnstile script load failed'));
+      }
+
+      if (!script) {
+        script = document.createElement('script');
+        script.id = TURNSTILE_SCRIPT_ID;
+        script.src = TURNSTILE_SCRIPT_URL;
+        script.async = true;
+        script.defer = true;
+        script.addEventListener('load', finishOk, { once: true });
+        script.addEventListener('error', finishErr, { once: true });
+        document.head.append(script);
+      } else {
+        script.addEventListener('load', finishOk, { once: true });
+        script.addEventListener('error', finishErr, { once: true });
+      }
+    });
+
+    turnstileScriptPromise = p.catch((err) => {
+      if (turnstileScriptPromise === p) turnstileScriptPromise = null;
+      throw err;
+    });
+    return turnstileScriptPromise;
+  }
+
+  // Eagerly load /api/auth/config so register_enabled=false hides register CTAs on initial view
+  // (页面加载时预取 /api/auth/config，关闭注册时立即隐藏公开页注册入口)
+  fetchAuthConfig().catch(() => {});
+
   if (authDialog && authForm && authEmailInput && authPasswordInput && authSubmitBtn) {
     const ds = authDialog.dataset;
     const registerOnlyEls = Array.from(authDialog.querySelectorAll('[data-auth-register-only]'));
     const eyeShowIcon = authPwToggle?.querySelector('.auth-eye-show');
     const eyeHideIcon = authPwToggle?.querySelector('.auth-eye-hide');
-
-    function currentTurnstileTheme() {
-      return document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
-    }
-
-    function currentTurnstileLang() {
-      return (document.documentElement.lang || '').toLowerCase().startsWith('en') ? 'en' : 'zh-cn';
-    }
 
     function setTurnstileError(message, highlight = false) {
       if (authTurnstileErr) {
@@ -1387,101 +1609,6 @@
       }
     }
 
-    async function fetchAuthConfig(force = false) {
-      if (!force && authConfig.loaded) return authConfig;
-      if (!force && authConfigPromise) return authConfigPromise;
-      const req = (async () => {
-        const resp = await fetch('/api/auth/config', {
-          method: 'GET',
-          cache: 'no-store',
-          headers: {
-            'Accept-Language': document.documentElement.lang || 'zh-CN',
-          },
-        });
-        if (!resp.ok) {
-          throw new Error(`auth config http ${resp.status}`);
-        }
-        const body = await resp.json();
-        authConfig.loaded = true;
-        authConfig.registerEnabled =
-          body && typeof body.register_enabled === 'boolean' ? body.register_enabled : true;
-        authConfig.turnstileEnabled = Boolean(body && body.turnstile_enabled);
-        authConfig.turnstileSiteKey =
-          body && typeof body.turnstile_site_key === 'string' ? body.turnstile_site_key.trim() : '';
-        return authConfig;
-      })();
-      authConfigPromise = req;
-      try {
-        return await req;
-      } finally {
-        if (authConfigPromise === req) authConfigPromise = null;
-      }
-    }
-
-    function loadTurnstileScript() {
-      if (window.turnstile && typeof window.turnstile.render === 'function') {
-        return Promise.resolve(window.turnstile);
-      }
-      if (turnstileScriptPromise) return turnstileScriptPromise;
-
-      const p = new Promise((resolve, reject) => {
-        const existing = document.getElementById(TURNSTILE_SCRIPT_ID);
-        if (existing && existing.dataset.failed === '1') {
-          existing.remove();
-        }
-        let script = document.getElementById(TURNSTILE_SCRIPT_ID);
-        let settled = false;
-        const timer = window.setTimeout(() => {
-          if (settled) return;
-          settled = true;
-          if (script) script.dataset.failed = '1';
-          reject(new Error('turnstile script load timeout'));
-        }, TURNSTILE_LOAD_TIMEOUT_MS);
-
-        function finishOk() {
-          if (settled) return;
-          if (window.turnstile && typeof window.turnstile.render === 'function') {
-            settled = true;
-            window.clearTimeout(timer);
-            resolve(window.turnstile);
-          } else {
-            settled = true;
-            window.clearTimeout(timer);
-            if (script) script.dataset.failed = '1';
-            reject(new Error('turnstile api unavailable'));
-          }
-        }
-
-        function finishErr() {
-          if (settled) return;
-          settled = true;
-          window.clearTimeout(timer);
-          if (script) script.dataset.failed = '1';
-          reject(new Error('turnstile script load failed'));
-        }
-
-        if (!script) {
-          script = document.createElement('script');
-          script.id = TURNSTILE_SCRIPT_ID;
-          script.src = TURNSTILE_SCRIPT_URL;
-          script.async = true;
-          script.defer = true;
-          script.addEventListener('load', finishOk, { once: true });
-          script.addEventListener('error', finishErr, { once: true });
-          document.head.append(script);
-        } else {
-          script.addEventListener('load', finishOk, { once: true });
-          script.addEventListener('error', finishErr, { once: true });
-        }
-      });
-
-      turnstileScriptPromise = p.catch((err) => {
-        if (turnstileScriptPromise === p) turnstileScriptPromise = null;
-        throw err;
-      });
-      return turnstileScriptPromise;
-    }
-
     async function syncTurnstileForOpenModal(options = {}) {
       if (!authTurnstileSlot || !authTurnstileWidget) return;
       const seq = ++turnstileMountSeq;
@@ -1500,6 +1627,14 @@
       }
 
       if (seq !== turnstileMountSeq || !authDialog.open) return;
+
+      // If registration was disabled server-side, switch open register modal to login with notice
+      // (服务端关闭注册时自动切回登录模式并给出友好提示)
+      if (!authConfig.registerEnabled && authMode === 'register') {
+        authMode = 'login';
+        renderAuthModal();
+        setFormError(ds.registerDisabledNotice || '');
+      }
 
       if (!authConfig.turnstileEnabled) {
         destroyTurnstileWidget();
@@ -1715,6 +1850,7 @@
           ? ds.switchToLoginBtn || ''
           : ds.switchToRegisterBtn || '';
       }
+      applyRegisterEnabledUI();
       authSubmitBtn.disabled = authBusy;
       authSubmitBtn.textContent = authBusy
         ? isRegister
@@ -1734,7 +1870,13 @@
         resultDialog.close();
       }
       const opts = options || {};
-      authMode = mode === 'register' ? 'register' : 'login';
+      let desiredMode = mode === 'register' ? 'register' : 'login';
+      let showRegisterDisabled = false;
+      if (desiredMode === 'register' && authConfig.loaded && !authConfig.registerEnabled) {
+        desiredMode = 'login';
+        showRegisterDisabled = true;
+      }
+      authMode = desiredMode;
       authRedirect = sanitizeConsoleRedirect(opts.redirect || '', '');
       authPrefill = opts.prefill || null;
       authBusy = false;
@@ -1742,6 +1884,9 @@
       authPasswordInput.value = '';
       clearAuthErrors();
       renderAuthModal();
+      if (showRegisterDisabled) {
+        setFormError(ds.registerDisabledNotice || '');
+      }
       if (!authDialog.open && typeof authDialog.showModal === 'function') {
         authDialog.showModal();
       }
@@ -1752,6 +1897,10 @@
 
     function switchAuthMode() {
       if (authBusy) return;
+      if (authMode === 'login' && authConfig.loaded && !authConfig.registerEnabled) {
+        setFormError(ds.registerDisabledNotice || '');
+        return;
+      }
       authMode = authMode === 'register' ? 'login' : 'register';
       authShowPw = false;
       authPasswordInput.value = '';
@@ -1912,6 +2061,7 @@
             // Persistence blocked; continue redirecting
           }
         }
+        persistLanguage(currentSiteLang());
         applyAuthedState(body && typeof body === 'object' ? body.user : null);
         const target = buildPostAuthTarget(authPrefill, authRedirect);
         navigating = true;
@@ -2002,6 +2152,7 @@
       verifyStoredSession().then((status) => {
         stripAuthQueryParams();
         if (status === 'authed') {
+          persistLanguage(currentSiteLang());
           window.location.replace(buildPostAuthTarget(initialPrefill, initialRedirect));
         } else {
           openAuthModal(initialAuthMode, {
@@ -2169,13 +2320,31 @@
           body = null;
         }
         if (resp.status === 429) {
-          const retry = body && body.retry_after_seconds ? body.retry_after_seconds : 600;
-          showToast(
-            (body && body.message) ||
-              (isENGlobal
-                ? `Recheck cooldown active. Retry in ${retry}s.`
-                : `该站复测冷却中，请 ${retry} 秒后再试。`)
-          );
+          const msgText =
+            body && typeof body.message === 'string' && body.message.trim()
+              ? body.message.trim()
+              : '';
+          if (msgText) {
+            showToast(msgText);
+            return;
+          }
+          const rawRetry =
+            (body && (body.retry_after_seconds ?? body.retry_after)) ??
+            resp.headers.get('Retry-After');
+          const parsedRetry = Number.parseInt(String(rawRetry ?? ''), 10);
+          if (Number.isFinite(parsedRetry) && parsedRetry > 0) {
+            showToast(
+              isENGlobal
+                ? `Recheck cooldown active. Retry in ${parsedRetry}s.`
+                : `该站复测冷却中，请 ${parsedRetry} 秒后再试。`
+            );
+          } else {
+            showToast(
+              isENGlobal
+                ? 'Recheck cooldown active. Please try again later.'
+                : '该站复测冷却中，请稍后再试。'
+            );
+          }
           return;
         }
         if (!resp.ok) {
@@ -2212,7 +2381,7 @@
     });
   });
 
-  // Shared Operator Appeal Modal (POST /api/public/appeals)
+  // Shared Operator Appeal Modal (POST /api/public/appeals + optional Turnstile)
   const appealDialog = document.getElementById('appeal-dialog');
   const appealForm = document.getElementById('appeal-dialog-form');
   const appealCloseBtn = document.getElementById('appeal-dialog-close');
@@ -2220,9 +2389,198 @@
   const appealTypeSelect = document.getElementById('appeal-type');
   const appealReasonInput = document.getElementById('appeal-reason');
   const appealContactInput = document.getElementById('appeal-contact');
+  const appealTurnstileSlot = document.getElementById('appeal-turnstile-slot');
+  const appealTurnstileBox = document.getElementById('appeal-turnstile-box');
+  const appealTurnstileWidget = document.getElementById('appeal-turnstile-widget');
+  const appealTurnstileStatus = document.getElementById('appeal-turnstile-status');
+  const appealTurnstileStatusText = document.getElementById('appeal-turnstile-status-text');
+  const appealTurnstileRetry = document.getElementById('appeal-turnstile-retry');
+  const appealTurnstileErr = document.getElementById('appeal-turnstile-err');
   const appealErrEl = document.getElementById('appeal-form-err');
   const appealOkEl = document.getElementById('appeal-form-ok');
   const appealSubmitBtn = document.getElementById('appeal-submit-btn');
+
+  let appealTurnstileWidgetId = null;
+  let appealTurnstileToken = '';
+  let appealTurnstileMountSeq = 0;
+  let appealTurnstileRenderedTheme = '';
+  let appealTurnstileRenderedSiteKey = '';
+
+  function setAppealTurnstileError(message, highlight = false) {
+    if (appealTurnstileErr) {
+      if (message) {
+        appealTurnstileErr.textContent = message;
+        appealTurnstileErr.removeAttribute('hidden');
+      } else {
+        appealTurnstileErr.textContent = '';
+        appealTurnstileErr.setAttribute('hidden', '');
+      }
+    }
+    if (appealTurnstileBox) {
+      appealTurnstileBox.classList.toggle('is-highlight', Boolean(message && highlight));
+    }
+  }
+
+  function setAppealTurnstileStatus(message, opts = {}) {
+    if (!appealTurnstileStatus || !appealTurnstileStatusText) return;
+    if (message) {
+      appealTurnstileStatusText.textContent = message;
+      appealTurnstileStatus.classList.toggle('is-error', Boolean(opts.isError));
+      appealTurnstileStatus.removeAttribute('hidden');
+      if (appealTurnstileWidget) appealTurnstileWidget.setAttribute('hidden', '');
+      if (appealTurnstileRetry) {
+        if (opts.showRetry) appealTurnstileRetry.removeAttribute('hidden');
+        else appealTurnstileRetry.setAttribute('hidden', '');
+      }
+    } else {
+      appealTurnstileStatusText.textContent = '';
+      appealTurnstileStatus.classList.remove('is-error');
+      appealTurnstileStatus.setAttribute('hidden', '');
+      if (appealTurnstileRetry) appealTurnstileRetry.setAttribute('hidden', '');
+      if (appealTurnstileWidget) appealTurnstileWidget.removeAttribute('hidden');
+    }
+  }
+
+  function destroyAppealTurnstileWidget() {
+    if (
+      appealTurnstileWidgetId !== null &&
+      window.turnstile &&
+      typeof window.turnstile.remove === 'function'
+    ) {
+      try {
+        window.turnstile.remove(appealTurnstileWidgetId);
+      } catch {
+        // Ignore cleanup errors if container was already cleared
+      }
+    }
+    appealTurnstileWidgetId = null;
+    appealTurnstileToken = '';
+    appealTurnstileRenderedTheme = '';
+    appealTurnstileRenderedSiteKey = '';
+    if (appealTurnstileWidget) {
+      appealTurnstileWidget.replaceChildren();
+    }
+  }
+
+  function resetAppealTurnstileWidget() {
+    appealTurnstileToken = '';
+    if (
+      appealTurnstileWidgetId !== null &&
+      window.turnstile &&
+      typeof window.turnstile.reset === 'function'
+    ) {
+      try {
+        window.turnstile.reset(appealTurnstileWidgetId);
+      } catch {
+        // Ignore reset errors; user can retry or remount
+      }
+    }
+  }
+
+  async function syncAppealTurnstile(options = {}) {
+    if (!appealDialog || !appealTurnstileSlot || !appealTurnstileWidget) return;
+    const ads = appealDialog.dataset;
+    const seq = ++appealTurnstileMountSeq;
+    if (!appealDialog.open) return;
+
+    try {
+      await fetchAuthConfig(Boolean(options.forceConfig));
+    } catch {
+      if (seq !== appealTurnstileMountSeq || !appealDialog.open) return;
+      if (authConfig.turnstileEnabled) {
+        appealTurnstileSlot.removeAttribute('hidden');
+        destroyAppealTurnstileWidget();
+        setAppealTurnstileStatus(ads.turnstileLoadFailed || '', { isError: true, showRetry: true });
+      }
+      return;
+    }
+
+    if (seq !== appealTurnstileMountSeq || !appealDialog.open) return;
+
+    if (!authConfig.turnstileEnabled) {
+      destroyAppealTurnstileWidget();
+      setAppealTurnstileStatus('');
+      setAppealTurnstileError('', false);
+      appealTurnstileSlot.setAttribute('hidden', '');
+      return;
+    }
+
+    appealTurnstileSlot.removeAttribute('hidden');
+
+    if (!authConfig.turnstileSiteKey) {
+      destroyAppealTurnstileWidget();
+      setAppealTurnstileError('', false);
+      setAppealTurnstileStatus(ads.turnstileMisconfigured || '', { isError: true, showRetry: true });
+      return;
+    }
+
+    const nextTheme = currentTurnstileTheme();
+    const nextSiteKey = authConfig.turnstileSiteKey;
+    if (
+      !options.forceRemount &&
+      appealTurnstileWidgetId !== null &&
+      appealTurnstileRenderedTheme === nextTheme &&
+      appealTurnstileRenderedSiteKey === nextSiteKey
+    ) {
+      setAppealTurnstileStatus('');
+      return;
+    }
+
+    destroyAppealTurnstileWidget();
+    setAppealTurnstileError('', false);
+    setAppealTurnstileStatus(ads.turnstileLoading || '', { isError: false, showRetry: false });
+
+    let api;
+    try {
+      api = await loadTurnstileScript();
+    } catch {
+      if (seq !== appealTurnstileMountSeq || !appealDialog.open) return;
+      setAppealTurnstileStatus(ads.turnstileLoadFailed || '', { isError: true, showRetry: true });
+      return;
+    }
+
+    if (seq !== appealTurnstileMountSeq || !appealDialog.open) return;
+
+    setAppealTurnstileStatus('');
+    appealTurnstileWidget.replaceChildren();
+    try {
+      appealTurnstileRenderedTheme = nextTheme;
+      appealTurnstileRenderedSiteKey = nextSiteKey;
+      appealTurnstileWidgetId = api.render(appealTurnstileWidget, {
+        sitekey: nextSiteKey,
+        action: 'appeal',
+        theme: nextTheme,
+        language: currentTurnstileLang(),
+        size: 'flexible',
+        callback(token) {
+          if (seq !== appealTurnstileMountSeq) return;
+          appealTurnstileToken = typeof token === 'string' ? token.trim() : '';
+          setAppealTurnstileError('', false);
+          if (appealErrEl) appealErrEl.setAttribute('hidden', '');
+        },
+        'expired-callback'() {
+          if (seq !== appealTurnstileMountSeq) return;
+          appealTurnstileToken = '';
+          setAppealTurnstileError(ads.turnstileExpired || '', true);
+          resetAppealTurnstileWidget();
+        },
+        'timeout-callback'() {
+          if (seq !== appealTurnstileMountSeq) return;
+          appealTurnstileToken = '';
+          setAppealTurnstileError(ads.turnstileExpired || '', true);
+          resetAppealTurnstileWidget();
+        },
+        'error-callback'() {
+          if (seq !== appealTurnstileMountSeq) return;
+          appealTurnstileToken = '';
+          setAppealTurnstileStatus(ads.turnstileLoadFailed || '', { isError: true, showRetry: true });
+        },
+      });
+    } catch {
+      destroyAppealTurnstileWidget();
+      setAppealTurnstileStatus(ads.turnstileLoadFailed || '', { isError: true, showRetry: true });
+    }
+  }
 
   function openAppealModal(prefillHost) {
     if (!appealDialog) return;
@@ -2236,9 +2594,11 @@
       appealOkEl.textContent = '';
       appealOkEl.setAttribute('hidden', '');
     }
+    setAppealTurnstileError('', false);
     if (!appealDialog.open && typeof appealDialog.showModal === 'function') {
       appealDialog.showModal();
     }
+    syncAppealTurnstile({ forceConfig: true });
     if (prefillHost && appealReasonInput) appealReasonInput.focus();
     else appealHostInput?.focus();
   }
@@ -2249,13 +2609,49 @@
 
   if (appealDialog && appealForm && appealSubmitBtn) {
     const ads = appealDialog.dataset;
+    const ALLOWED_APPEAL_TYPES = new Set(['data_dispute', 'takedown_request', 'official_claim']);
+
+    appealDialog.addEventListener('close', () => {
+      appealTurnstileMountSeq += 1;
+      destroyAppealTurnstileWidget();
+      setAppealTurnstileStatus('');
+      setAppealTurnstileError('', false);
+      appealDialog.returnValue = '';
+    });
+
+    appealTurnstileRetry?.addEventListener('click', () => {
+      setAppealTurnstileError('', false);
+      if (appealErrEl) appealErrEl.setAttribute('hidden', '');
+      syncAppealTurnstile({ forceConfig: true, forceRemount: true });
+    });
+
+    if (typeof MutationObserver === 'function') {
+      const appealThemeObserver = new MutationObserver(() => {
+        if (
+          appealDialog.open &&
+          authConfig.turnstileEnabled &&
+          authConfig.turnstileSiteKey &&
+          appealTurnstileRenderedTheme &&
+          appealTurnstileRenderedTheme !== currentTurnstileTheme()
+        ) {
+          syncAppealTurnstile({ forceRemount: true });
+        }
+      });
+      appealThemeObserver.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['data-theme'],
+      });
+    }
+
     appealForm.addEventListener('submit', async (e) => {
       e.preventDefault();
       if (appealErrEl) appealErrEl.setAttribute('hidden', '');
       if (appealOkEl) appealOkEl.setAttribute('hidden', '');
+      setAppealTurnstileError('', false);
 
       const host = (appealHostInput?.value || '').trim();
-      const appealType = Number(appealTypeSelect?.value || 10);
+      const rawAppealType = (appealTypeSelect?.value || '').trim();
+      const appealType = ALLOWED_APPEAL_TYPES.has(rawAppealType) ? rawAppealType : 'data_dispute';
       const reason = (appealReasonInput?.value || '').trim();
       const contact = (appealContactInput?.value || '').trim();
 
@@ -2280,6 +2676,26 @@
         }
         return;
       }
+      if (authConfig.turnstileEnabled) {
+        if (!authConfig.turnstileSiteKey) {
+          setAppealTurnstileStatus(ads.turnstileMisconfigured || '', { isError: true, showRetry: true });
+          return;
+        }
+        if (!appealTurnstileToken) {
+          setAppealTurnstileError(ads.turnstileRequired || '', true);
+          return;
+        }
+      }
+
+      const payload = {
+        host,
+        appeal_type: appealType,
+        reason,
+        contact,
+      };
+      if (appealTurnstileToken) {
+        payload.turnstile_token = appealTurnstileToken;
+      }
 
       appealSubmitBtn.disabled = true;
       appealSubmitBtn.textContent = ads.submittingLabel || '...';
@@ -2290,12 +2706,7 @@
             'Content-Type': 'application/json',
             'Accept-Language': document.documentElement.lang || 'zh-CN',
           },
-          body: JSON.stringify({
-            host,
-            appeal_type: appealType,
-            reason,
-            contact,
-          }),
+          body: JSON.stringify(payload),
         });
         let body = null;
         try {
@@ -2304,9 +2715,23 @@
           body = null;
         }
         if (!resp.ok) {
-          if (appealErrEl) {
-            appealErrEl.textContent = (body && body.message) || ads.errNetwork || '';
-            appealErrEl.removeAttribute('hidden');
+          const msgText = (body && body.message) || ads.errNetwork || '';
+          const refCode = body && typeof body.ref_code === 'number' ? body.ref_code : 0;
+          if ((refCode === 400016 || refCode === 400017) && !authConfig.turnstileEnabled) {
+            if (appealErrEl) {
+              appealErrEl.textContent = msgText;
+              appealErrEl.removeAttribute('hidden');
+            }
+            syncAppealTurnstile({ forceConfig: true, forceRemount: true });
+          } else if (refCode === 400016 || refCode === 400017) {
+            setAppealTurnstileError(msgText, true);
+            resetAppealTurnstileWidget();
+          } else {
+            if (appealErrEl) {
+              appealErrEl.textContent = msgText;
+              appealErrEl.removeAttribute('hidden');
+            }
+            if (authConfig.turnstileEnabled) resetAppealTurnstileWidget();
           }
           return;
         }
@@ -2315,12 +2740,14 @@
           appealOkEl.removeAttribute('hidden');
         }
         appealForm.reset();
+        if (authConfig.turnstileEnabled) resetAppealTurnstileWidget();
         showToast(ads.successText || '');
       } catch {
         if (appealErrEl) {
           appealErrEl.textContent = ads.errNetwork || '';
           appealErrEl.removeAttribute('hidden');
         }
+        if (authConfig.turnstileEnabled) resetAppealTurnstileWidget();
       } finally {
         appealSubmitBtn.disabled = false;
         appealSubmitBtn.textContent = ads.submitLabel || '';

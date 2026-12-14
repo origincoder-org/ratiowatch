@@ -108,65 +108,66 @@ type SitesRowView struct {
 // SitesPageData drives templates/sites.html for /sites and /en/sites
 // (公开观察榜页面完整渲染数据)
 type SitesPageData struct {
-	IsEN              bool
-	BaseRoute         string
-	BreadcrumbAria    string
-	BreadcrumbHome    string
-	BreadcrumbCurrent string
-	H1                string
-	AnswerCapsule     string
-	MetaTotalBadge    string
-	MetaZeroHikeBadge string
-	MetaCadenceBadge  string
-	MetaCanonicalNote string
-	HeroCTALabel      string
-	HeroCTAHref       string
-	NeutralTitle      string
-	NeutralBody       string
-	FilterAria        string
-	ProtoAllLabel     string
-	TagAllLabel       string
-	TagZeroHikeLabel  string
-	TagChanged7dLabel string
-	TagVerifiedLabel  string
-	SortAria          string
-	SortLatestLabel   string
-	SortObservedLabel string
-	SortChangesLabel  string
-	SearchPlaceholder string
-	SearchAria        string
-	SearchSubmit      string
-	TableAria         string
-	ColHost           string
-	ColProtocol       string
-	ColGroups         string
-	ColRange          string
-	ColObserved       string
-	ColChanges        string
-	ColUpdated        string
-	ColActions        string
-	DaysUnit          string
-	ViewProfileLabel  string
-	VisitSiteLabel    string
-	RecheckLabel      string
-	EmptyTitle        string
-	EmptyBody         string
-	EmptyCTALabel     string
-	NoticeTitle       string
-	NoticeBodyPrefix  string
-	NoticeBodySuffix  string
-	AppealTriggerText string
-	IndexMinDays      int
-	Filter            PublicSiteFilter
-	Total             int64
-	Page              int
-	TotalPages        int
-	PrevPageHref      string
-	NextPageHref      string
-	PrevPageLabel     string
-	NextPageLabel     string
-	PageSummary       string
-	Rows              []SitesRowView
+	IsEN               bool
+	BaseRoute          string
+	BreadcrumbAria     string
+	BreadcrumbHome     string
+	BreadcrumbCurrent  string
+	H1                 string
+	AnswerCapsule      string
+	MetaTotalBadge     string
+	MetaZeroHikeBadge  string
+	MetaCadenceBadge   string
+	MetaCanonicalNote  string
+	HeroCTALabel       string
+	HeroCTAHref        string
+	NeutralTitle       string
+	NeutralBody        string
+	FilterAria         string
+	ProtoAllLabel      string
+	TagAllLabel        string
+	TagZeroHikeLabel   string
+	TagChanged7dLabel  string
+	TagVerifiedLabel   string
+	SortAria           string
+	SortLatestLabel    string
+	SortObservedLabel  string
+	SortChangesLabel   string
+	SortMedianAscLabel string
+	SearchPlaceholder  string
+	SearchAria         string
+	SearchSubmit       string
+	TableAria          string
+	ColHost            string
+	ColProtocol        string
+	ColGroups          string
+	ColRange           string
+	ColObserved        string
+	ColChanges         string
+	ColUpdated         string
+	ColActions         string
+	DaysUnit           string
+	ViewProfileLabel   string
+	VisitSiteLabel     string
+	RecheckLabel       string
+	EmptyTitle         string
+	EmptyBody          string
+	EmptyCTALabel      string
+	NoticeTitle        string
+	NoticeBodyPrefix   string
+	NoticeBodySuffix   string
+	AppealTriggerText  string
+	IndexMinDays       int
+	Filter             PublicSiteFilter
+	Total              int64
+	Page               int
+	TotalPages         int
+	PrevPageHref       string
+	NextPageHref       string
+	PrevPageLabel      string
+	NextPageLabel      string
+	PageSummary        string
+	Rows               []SitesRowView
 }
 
 func buildSitesPageData(list PublicSiteList, filter PublicSiteFilter, indexMinDays int, isEN bool) *SitesPageData {
@@ -295,128 +296,130 @@ func buildSitesPageData(list PublicSiteList, filter PublicSiteFilter, indexMinDa
 
 	if isEN {
 		return &SitesPageData{
-			IsEN:              true,
-			BaseRoute:         baseRoute,
-			BreadcrumbAria:    "Breadcrumb",
-			BreadcrumbHome:    "Home",
-			BreadcrumbCurrent: "Public Directory",
-			H1:                "Public AI Relay Ratio Directory",
-			AnswerCapsule:     "Objective, verifiable multiplier records collected keyless from public Sub2API and New API endpoints on a 6-hour low-frequency schedule — strictly isolated from private accounts with zero subjective ratings.",
-			MetaTotalBadge:    PluralizeInt64EN(list.TotalObserved, "Public Site", "Public Sites"),
-			MetaZeroHikeBadge: fmt.Sprintf("%d Zero-Hike (30d)", list.ZeroHikeCount),
-			MetaCadenceBadge:  "6h Public Poll",
-			MetaCanonicalNote: "Canonical: /en/sites",
-			HeroCTALabel:      "Check a Relay Keyless",
-			HeroCTAHref:       homeHref + "#quick-check",
-			NeutralTitle:      "Objective Neutrality Guarantee: ",
-			NeutralBody:       "Featured partner is clearly labeled; all multipliers and 30-day traces are collected via automated probing with zero manual alteration. Official Verified badges strictly confirm domain ownership via DNS TXT and never hide historical price changes.",
-			FilterAria:        "Filter and sort public relay directory",
-			ProtoAllLabel:     "All Protocols",
-			TagAllLabel:       "All Records",
-			TagZeroHikeLabel:  "30d Zero Hike",
-			TagChanged7dLabel: "Changed (7d)",
-			TagVerifiedLabel:  "Official Verified",
-			SortAria:          "Sort order",
-			SortLatestLabel:   "Sort by Latest Sample",
-			SortObservedLabel: "Sort by Observed Days",
-			SortChangesLabel:  "Sort by 30d Changes",
-			SearchPlaceholder: "Search relay domain…",
-			SearchAria:        "Search relay domain",
-			SearchSubmit:      "Filter",
-			TableAria:         "Public relay ratio directory table",
-			ColHost:           "Relay Host",
-			ColProtocol:       "Protocol",
-			ColGroups:         "Groups",
-			ColRange:          "Ratio (Min–Med–Max)",
-			ColObserved:       "Observed",
-			ColChanges:        "30d Changes",
-			ColUpdated:        "Updated",
-			ColActions:        "Actions",
-			DaysUnit:          "d",
-			ViewProfileLabel:  "View",
-			VisitSiteLabel:    "Visit site",
-			RecheckLabel:      "Recheck",
-			EmptyTitle:        "No matching public relays yet",
-			EmptyBody:         "Try clearing active filters, or paste any public relay URL on the homepage with public snapshot enabled to add the first record.",
-			EmptyCTALabel:     "Check a Relay Now",
-			NoticeTitle:       "Indexing Hygiene & Takedown Appeals: ",
-			NoticeBodyPrefix:  fmt.Sprintf("Newly observed sites with fewer than %s automatically carry noindex, follow to keep search indexes clean. Site operators can verify ownership or request compliant archive removal (HTTP 410 Gone) anytime via ", PluralizeEN(indexMinDays, "public day", "public days")),
-			NoticeBodySuffix:  ".",
-			AppealTriggerText: "Dispute & Takedown Appeal",
-			IndexMinDays:      indexMinDays,
-			Filter:            filter,
-			Total:             list.Total,
-			Page:              page,
-			TotalPages:        totalPages,
-			PrevPageHref:      prevHref,
-			NextPageHref:      nextHref,
-			PrevPageLabel:     "Previous",
-			NextPageLabel:     "Next",
-			PageSummary:       fmt.Sprintf("Page %d of %d (%s)", page, totalPages, PluralizeInt64EN(list.Total, "site", "sites")),
-			Rows:              rows,
+			IsEN:               true,
+			BaseRoute:          baseRoute,
+			BreadcrumbAria:     "Breadcrumb",
+			BreadcrumbHome:     "Home",
+			BreadcrumbCurrent:  "Public Directory",
+			H1:                 "Public AI Relay Ratio Directory",
+			AnswerCapsule:      "Objective, verifiable multiplier records collected keyless from public Sub2API and New API endpoints on a 6-hour low-frequency schedule — strictly isolated from private accounts with zero subjective ratings.",
+			MetaTotalBadge:     PluralizeInt64EN(list.TotalObserved, "Public Site", "Public Sites"),
+			MetaZeroHikeBadge:  fmt.Sprintf("%d Zero-Hike (30d)", list.ZeroHikeCount),
+			MetaCadenceBadge:   "6h Public Poll",
+			MetaCanonicalNote:  "Canonical: /en/sites",
+			HeroCTALabel:       "Check a Relay Keyless",
+			HeroCTAHref:        homeHref + "#quick-check",
+			NeutralTitle:       "Objective Neutrality Guarantee: ",
+			NeutralBody:        "Featured partner is clearly labeled; all multipliers and 30-day traces are collected via automated probing with zero manual alteration. Official Verified badges strictly confirm domain ownership via DNS TXT and never hide historical price changes.",
+			FilterAria:         "Filter and sort public relay directory",
+			ProtoAllLabel:      "All Protocols",
+			TagAllLabel:        "All Records",
+			TagZeroHikeLabel:   "30d Zero Hike",
+			TagChanged7dLabel:  "Changed (7d)",
+			TagVerifiedLabel:   "Official Verified",
+			SortAria:           "Sort order",
+			SortLatestLabel:    "Sort by Latest Sample",
+			SortObservedLabel:  "Sort by Observed Days",
+			SortChangesLabel:   "Sort by 30d Changes",
+			SortMedianAscLabel: "Sort by Median Ratio (Low → High)",
+			SearchPlaceholder:  "Search relay domain…",
+			SearchAria:         "Search relay domain",
+			SearchSubmit:       "Filter",
+			TableAria:          "Public relay ratio directory table",
+			ColHost:            "Relay Host",
+			ColProtocol:        "Protocol",
+			ColGroups:          "Groups",
+			ColRange:           "Ratio (Min–Med–Max)",
+			ColObserved:        "Observed",
+			ColChanges:         "30d Changes",
+			ColUpdated:         "Updated",
+			ColActions:         "Actions",
+			DaysUnit:           "d",
+			ViewProfileLabel:   "View",
+			VisitSiteLabel:     "Visit site",
+			RecheckLabel:       "Recheck",
+			EmptyTitle:         "No matching public relays yet",
+			EmptyBody:          "Try clearing active filters, or paste any public relay URL on the homepage with public snapshot enabled to add the first record.",
+			EmptyCTALabel:      "Check a Relay Now",
+			NoticeTitle:        "Indexing Hygiene & Takedown Appeals: ",
+			NoticeBodyPrefix:   fmt.Sprintf("Newly observed sites with fewer than %s automatically carry noindex, follow to keep search indexes clean. Site operators can verify ownership or request compliant archive removal (HTTP 410 Gone) anytime via ", PluralizeEN(indexMinDays, "public day", "public days")),
+			NoticeBodySuffix:   ".",
+			AppealTriggerText:  "Dispute & Takedown Appeal",
+			IndexMinDays:       indexMinDays,
+			Filter:             filter,
+			Total:              list.Total,
+			Page:               page,
+			TotalPages:         totalPages,
+			PrevPageHref:       prevHref,
+			NextPageHref:       nextHref,
+			PrevPageLabel:      "Previous",
+			NextPageLabel:      "Next",
+			PageSummary:        fmt.Sprintf("Page %d of %d (%s)", page, totalPages, PluralizeInt64EN(list.Total, "site", "sites")),
+			Rows:               rows,
 		}
 	}
 
 	return &SitesPageData{
-		IsEN:              false,
-		BaseRoute:         baseRoute,
-		BreadcrumbAria:    "面包屑导航",
-		BreadcrumbHome:    "首页",
-		BreadcrumbCurrent: "公开观察榜",
-		H1:                "全网 AI 中转站倍率公开观察榜",
-		AnswerCapsule:     "免 API Key 客观留痕公开观察池中的 Sub2API 与 New API 中转站倍率变化，每 6 小时低频巡检，与个人私域监控表完全隔离，绝不做主观打分或红黑榜排名。",
-		MetaTotalBadge:    fmt.Sprintf("累计公开观测 %d 站", list.TotalObserved),
-		MetaZeroHikeBadge: fmt.Sprintf("30 天零涨价 %d 站", list.ZeroHikeCount),
-		MetaCadenceBadge:  "每 6 小时低频巡检",
-		MetaCanonicalNote: "Canonical: /sites",
-		HeroCTALabel:      "免 Key 试测并收录新站",
-		HeroCTAHref:       homeHref + "#quick-check",
-		NeutralTitle:      "客观中立声明：",
-		NeutralBody:       "官方推荐合作站单独标注，所有倍率与 30 天留痕均来自真实自动探测，不做主观评分与数据美化；「官方自证公开」仅代表站长通过 DNS TXT 核验域名归属，不隐藏任何历史调价记录。",
-		FilterAria:        "公开观察榜筛选与排序",
-		ProtoAllLabel:     "全部协议",
-		TagAllLabel:       "全部记录",
-		TagZeroHikeLabel:  "30 天零涨价",
-		TagChanged7dLabel: "近 7 天有调价",
-		TagVerifiedLabel:  "官方自证公开",
-		SortAria:          "排序方式",
-		SortLatestLabel:   "按最近更新排序",
-		SortObservedLabel: "按观测天数排序",
-		SortChangesLabel:  "按 30 天调价次数排序",
-		SearchPlaceholder: "搜索公开站域名…",
-		SearchAria:        "按域名搜索",
-		SearchSubmit:      "筛选",
-		TableAria:         "公开观察站数据表",
-		ColHost:           "站点域名",
-		ColProtocol:       "协议",
-		ColGroups:         "分组数",
-		ColRange:          "倍率区间（低–中–高）",
-		ColObserved:       "公开观测",
-		ColChanges:        "30 天调价",
-		ColUpdated:        "最近更新",
-		ColActions:        "操作",
-		DaysUnit:          "天",
-		ViewProfileLabel:  "查看档案",
-		VisitSiteLabel:    "直达官网",
-		RecheckLabel:      "复测",
-		EmptyTitle:        "暂无符合条件的公开观察站",
-		EmptyBody:         "你可以重置筛选条件，或返回首页免登录试测任意合规公开中转站并勾选生成公开快照，立即沉淀公开档案。",
-		EmptyCTALabel:     "去首页免 Key 试测",
-		NoticeTitle:       "索引卫生与异议申诉机制：",
-		NoticeBodyPrefix:  fmt.Sprintf("累计公开观测天数未满 %d 天的新收录站点自动标记 noindex, follow，满 %d 天或完成官方自证后自动进入搜索引擎 Sitemap。如您是站长并对收录信息有异议，可随时提交 ", indexMinDays, indexMinDays),
-		NoticeBodySuffix:  "。",
-		AppealTriggerText: "异议与下架申诉",
-		IndexMinDays:      indexMinDays,
-		Filter:            filter,
-		Total:             list.Total,
-		Page:              page,
-		TotalPages:        totalPages,
-		PrevPageHref:      prevHref,
-		NextPageHref:      nextHref,
-		PrevPageLabel:     "上一页",
-		NextPageLabel:     "下一页",
-		PageSummary:       fmt.Sprintf("第 %d / %d 页（共 %d 家）", page, totalPages, list.Total),
-		Rows:              rows,
+		IsEN:               false,
+		BaseRoute:          baseRoute,
+		BreadcrumbAria:     "面包屑导航",
+		BreadcrumbHome:     "首页",
+		BreadcrumbCurrent:  "公开观察榜",
+		H1:                 "全网 AI 中转站倍率公开观察榜",
+		AnswerCapsule:      "免 API Key 客观留痕公开观察池中的 Sub2API 与 New API 中转站倍率变化，每 6 小时低频巡检，与个人私域监控表完全隔离，绝不做主观打分或红黑榜排名。",
+		MetaTotalBadge:     fmt.Sprintf("累计公开观测 %d 站", list.TotalObserved),
+		MetaZeroHikeBadge:  fmt.Sprintf("30 天零涨价 %d 站", list.ZeroHikeCount),
+		MetaCadenceBadge:   "每 6 小时低频巡检",
+		MetaCanonicalNote:  "Canonical: /sites",
+		HeroCTALabel:       "免 Key 试测并收录新站",
+		HeroCTAHref:        homeHref + "#quick-check",
+		NeutralTitle:       "客观中立声明：",
+		NeutralBody:        "官方推荐合作站单独标注，所有倍率与 30 天留痕均来自真实自动探测，不做主观评分与数据美化；「官方自证公开」仅代表站长通过 DNS TXT 核验域名归属，不隐藏任何历史调价记录。",
+		FilterAria:         "公开观察榜筛选与排序",
+		ProtoAllLabel:      "全部协议",
+		TagAllLabel:        "全部记录",
+		TagZeroHikeLabel:   "30 天零涨价",
+		TagChanged7dLabel:  "近 7 天有调价",
+		TagVerifiedLabel:   "官方自证公开",
+		SortAria:           "排序方式",
+		SortLatestLabel:    "按最近更新排序",
+		SortObservedLabel:  "按观测天数排序",
+		SortChangesLabel:   "按 30 天调价次数排序",
+		SortMedianAscLabel: "按中位倍率从低到高排序",
+		SearchPlaceholder:  "搜索公开站域名…",
+		SearchAria:         "按域名搜索",
+		SearchSubmit:       "筛选",
+		TableAria:          "公开观察站数据表",
+		ColHost:            "站点域名",
+		ColProtocol:        "协议",
+		ColGroups:          "分组数",
+		ColRange:           "倍率区间（低–中–高）",
+		ColObserved:        "公开观测",
+		ColChanges:         "30 天调价",
+		ColUpdated:         "最近更新",
+		ColActions:         "操作",
+		DaysUnit:           "天",
+		ViewProfileLabel:   "查看档案",
+		VisitSiteLabel:     "直达官网",
+		RecheckLabel:       "复测",
+		EmptyTitle:         "暂无符合条件的公开观察站",
+		EmptyBody:          "你可以重置筛选条件，或返回首页免登录试测任意合规公开中转站并勾选生成公开快照，立即沉淀公开档案。",
+		EmptyCTALabel:      "去首页免 Key 试测",
+		NoticeTitle:        "索引卫生与异议申诉机制：",
+		NoticeBodyPrefix:   fmt.Sprintf("累计公开观测天数未满 %d 天的新收录站点自动标记 noindex, follow，满 %d 天或完成官方自证后自动进入搜索引擎 Sitemap。如您是站长并对收录信息有异议，可随时提交 ", indexMinDays, indexMinDays),
+		NoticeBodySuffix:   "。",
+		AppealTriggerText:  "异议与下架申诉",
+		IndexMinDays:       indexMinDays,
+		Filter:             filter,
+		Total:              list.Total,
+		Page:               page,
+		TotalPages:         totalPages,
+		PrevPageHref:       prevHref,
+		NextPageHref:       nextHref,
+		PrevPageLabel:      "上一页",
+		NextPageLabel:      "下一页",
+		PageSummary:        fmt.Sprintf("第 %d / %d 页（共 %d 家）", page, totalPages, list.Total),
+		Rows:               rows,
 	}
 }
 
@@ -498,6 +501,8 @@ type SiteProfilePageData struct {
 	ExportBtnLabel     string
 	WatchBtnLabel      string
 	WatchHref          string
+	WatchAuthedHref    string
+	WatchAuthedLabel   string
 	LatestSnapshotHref string
 	LatestSnapshotText string
 	KPIGroupsLabel     string
@@ -745,6 +750,16 @@ func buildSiteProfilePageData(profile *PublicSiteProfile, meta SEOMeta, indexabl
 	}
 	watchHref := "/register?" + watchParams.Encode()
 
+	authedWatchParams := url.Values{}
+	authedWatchParams.Set("prefill_host", site.Host)
+	if site.Protocol != "" {
+		authedWatchParams.Set("prefill_protocol", site.Protocol)
+	}
+	if site.RatioPath != "" {
+		authedWatchParams.Set("prefill_path", site.RatioPath)
+	}
+	watchAuthedHref := "/app?" + authedWatchParams.Encode()
+
 	latestSnapHref := ""
 	latestSnapText := ""
 	if site.LatestSnapshotID != "" {
@@ -804,6 +819,8 @@ func buildSiteProfilePageData(profile *PublicSiteProfile, meta SEOMeta, indexabl
 			ExportBtnLabel:     "Download Share Card",
 			WatchBtnLabel:      "Add to 5-Min Watchlist",
 			WatchHref:          watchHref,
+			WatchAuthedHref:    watchAuthedHref,
+			WatchAuthedLabel:   "Open Console & Watch",
 			LatestSnapshotHref: latestSnapHref,
 			LatestSnapshotText: latestSnapText,
 			KPIGroupsLabel:     "Public Groups",
@@ -886,6 +903,8 @@ func buildSiteProfilePageData(profile *PublicSiteProfile, meta SEOMeta, indexabl
 		ExportBtnLabel:     "下载分享卡片",
 		WatchBtnLabel:      "加入我的 5 分钟监控",
 		WatchHref:          watchHref,
+		WatchAuthedHref:    watchAuthedHref,
+		WatchAuthedLabel:   "前往控制台监控",
 		LatestSnapshotHref: latestSnapHref,
 		LatestSnapshotText: latestSnapText,
 		KPIGroupsLabel:     "当前公开分组数",
@@ -986,6 +1005,8 @@ type SnapshotPageData struct {
 	ProfileBtnLabel   string
 	WatchHref         string
 	WatchBtnLabel     string
+	WatchAuthedHref   string
+	WatchAuthedLabel  string
 	ExportJSON        string
 }
 
@@ -1003,6 +1024,16 @@ func buildSnapshotPageData(snap *PublicSnapshotDetail, meta SEOMeta, isEN bool) 
 		watchParams.Set("ratio_path", snap.RatioPath)
 	}
 	watchHref := "/register?" + watchParams.Encode()
+
+	authedWatchParams := url.Values{}
+	authedWatchParams.Set("prefill_host", snap.Host)
+	if snap.Protocol != "" {
+		authedWatchParams.Set("prefill_protocol", snap.Protocol)
+	}
+	if snap.RatioPath != "" {
+		authedWatchParams.Set("prefill_path", snap.RatioPath)
+	}
+	watchAuthedHref := "/app?" + authedWatchParams.Encode()
 
 	rows := make([]SnapshotGroupRow, 0, len(snap.Groups))
 	for _, g := range snap.Groups {
@@ -1085,6 +1116,8 @@ func buildSnapshotPageData(snap *PublicSnapshotDetail, meta SEOMeta, isEN bool) 
 			ProfileBtnLabel:   "View 30-Day Site Archive",
 			WatchHref:         watchHref,
 			WatchBtnLabel:     "Enable 5-Min Private Alerts",
+			WatchAuthedHref:   watchAuthedHref,
+			WatchAuthedLabel:  "Open Console & Watch",
 			ExportJSON:        exportJSON,
 		}
 	}
@@ -1139,6 +1172,8 @@ func buildSnapshotPageData(snap *PublicSnapshotDetail, meta SEOMeta, isEN bool) 
 		ProfileBtnLabel:   "查看 30 天历史档案",
 		WatchHref:         watchHref,
 		WatchBtnLabel:     "注册开启 5 分钟自动告警",
+		WatchAuthedHref:   watchAuthedHref,
+		WatchAuthedLabel:  "前往控制台开启监控",
 		ExportJSON:        exportJSON,
 	}
 }

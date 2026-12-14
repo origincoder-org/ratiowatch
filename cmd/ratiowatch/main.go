@@ -491,6 +491,8 @@ func mapWebSortToPool(sortBy string) string {
 		return "observed_days"
 	case "changes":
 		return "changes"
+	case "median_asc":
+		return "median_asc"
 	case "latest":
 		return "recent"
 	default:

@@ -56,6 +56,7 @@
           <option value="latest"{{if eq $s.Filter.Sort "latest"}} selected{{end}}>{{$s.SortLatestLabel}}</option>
           <option value="observed"{{if eq $s.Filter.Sort "observed"}} selected{{end}}>{{$s.SortObservedLabel}}</option>
           <option value="changes"{{if eq $s.Filter.Sort "changes"}} selected{{end}}>{{$s.SortChangesLabel}}</option>
+          <option value="median_asc"{{if eq $s.Filter.Sort "median_asc"}} selected{{end}}>{{$s.SortMedianAscLabel}}</option>
         </select>
         <input id="sites-search" name="q" class="filter-search" type="search" value="{{$s.Filter.Query}}" placeholder="{{$s.SearchPlaceholder}}" aria-label="{{$s.SearchAria}}">
         <button type="submit" class="btn btn-sm btn-secondary">{{$s.SearchSubmit}}</button>

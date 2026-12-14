@@ -13,6 +13,8 @@ type NavData struct {
 	MobileNavAria   string
 	SitesHref       string
 	SitesLabel      string
+	ReportsHref     string
+	ReportsLabel    string
 	GuideHref       string
 	GuideLabel      string
 	DeployHref      string
@@ -28,6 +30,9 @@ type NavData struct {
 	RegisterLabel   string
 	ConsoleLabel    string
 	ConsoleAria     string
+	LogoutLabel     string
+	LogoutAria      string
+	LoggingOutLabel string
 }
 
 // FooterLink represents a single link item inside the 4-column open-source footer
@@ -108,6 +113,7 @@ type AuthModalData struct {
 	TurnstileLoadFailed         string
 	TurnstileMisconfigured      string
 	TurnstileRetry              string
+	RegisterDisabledNotice      string
 }
 
 // BadgeItem pairs a short label with a semantic CSS class (badge-pri, badge-up, badge-down, badge-warn)
@@ -404,6 +410,8 @@ func buildNav(isEN bool, switchHref string) NavData {
 			MobileNavAria:   "Mobile navigation",
 			SitesHref:       RouteSitesEN,
 			SitesLabel:      "Directory",
+			ReportsHref:     RouteReportsEN,
+			ReportsLabel:    "Reports",
 			GuideHref:       RouteGuideEN,
 			GuideLabel:      "User Guide",
 			DeployHref:      RouteDeployEN,
@@ -419,6 +427,9 @@ func buildNav(isEN bool, switchHref string) NavData {
 			RegisterLabel:   "Sign up",
 			ConsoleLabel:    "Open Console",
 			ConsoleAria:     "Open RatioWatch Console",
+			LogoutLabel:     "Sign out",
+			LogoutAria:      "Sign out of your account",
+			LoggingOutLabel: "Signing out…",
 		}
 	}
 
@@ -436,6 +447,8 @@ func buildNav(isEN bool, switchHref string) NavData {
 		MobileNavAria:   "移动端导航",
 		SitesHref:       RouteSitesZH,
 		SitesLabel:      "公开榜",
+		ReportsHref:     RouteReportsZH,
+		ReportsLabel:    "月报",
 		GuideHref:       RouteGuideZH,
 		GuideLabel:      "使用文档",
 		DeployHref:      RouteDeployZH,
@@ -451,6 +464,9 @@ func buildNav(isEN bool, switchHref string) NavData {
 		RegisterLabel:   "免费注册",
 		ConsoleLabel:    "进入控制台",
 		ConsoleAria:     "进入倍率监控服务控制台",
+		LogoutLabel:     "退出登录",
+		LogoutAria:      "退出当前账号登录",
+		LoggingOutLabel: "退出中…",
 	}
 }
 
@@ -596,6 +612,7 @@ func buildAuthModal(isEN bool) AuthModalData {
 			TurnstileLoadFailed:         "Unable to load verification widget. Check your network and retry",
 			TurnstileMisconfigured:      "Server human verification is misconfigured. Contact an administrator",
 			TurnstileRetry:              "Retry",
+			RegisterDisabledNotice:      "New account registration is currently disabled. Sign in with an existing account.",
 		}
 	}
 
@@ -649,6 +666,7 @@ func buildAuthModal(isEN bool) AuthModalData {
 		TurnstileLoadFailed:         "人机验证组件加载失败，请检查网络或代理后重试",
 		TurnstileMisconfigured:      "服务端人机验证配置不完整，请联系管理员检查配置",
 		TurnstileRetry:              "重新加载",
+		RegisterDisabledNotice:      "当前已关闭新用户注册，请使用已有账号登录。",
 	}
 }
 

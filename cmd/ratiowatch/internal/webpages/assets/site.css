@@ -453,8 +453,32 @@ svg {
   display: none;
 }
 
+:root[data-register-disabled='1']:not([data-authed='1']) [data-register-only] {
+  display: none;
+}
+
 :root[data-authed='1'] .header-auth-controls {
   display: inline-flex;
+}
+
+.header-logout-btn {
+  white-space: nowrap;
+}
+
+.auth-authed-mobile {
+  display: none;
+}
+
+:root[data-authed='1'] .auth-authed-mobile {
+  display: inline-flex;
+}
+
+.mobile-logout-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  font-family: inherit;
+  cursor: pointer;
 }
 
 .icon-control {
@@ -2776,7 +2800,8 @@ svg {
 @media (max-width: 900px) {
   .main-nav,
   .license-pill,
-  .header-login-desktop {
+  .header-login-desktop,
+  .header-logout-btn {
     display: none;
   }
 

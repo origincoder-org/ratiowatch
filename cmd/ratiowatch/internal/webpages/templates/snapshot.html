@@ -110,7 +110,16 @@
       </div>
       <div class="doc-hero-actions">
         <a class="btn btn-secondary" href="{{$s.ProfileHref}}">{{$s.ProfileBtnLabel}}</a>
-        <a class="btn btn-primary" href="{{$s.WatchHref}}" data-auth-trigger="register">{{$s.WatchBtnLabel}}</a>
+        <a
+          class="btn btn-primary"
+          href="{{$s.WatchHref}}"
+          data-auth-trigger="register"
+          data-auth-cta
+          data-guest-href="{{$s.WatchHref}}"
+          data-guest-label="{{$s.WatchBtnLabel}}"
+          data-authed-href="{{$s.WatchAuthedHref}}"
+          data-authed-label="{{$s.WatchAuthedLabel}}"
+        >{{$s.WatchBtnLabel}}</a>
       </div>
     </div>
   </div>
