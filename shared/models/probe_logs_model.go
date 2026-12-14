@@ -14,7 +14,16 @@ type (
 	ProbeLogsModel interface {
 		probeLogsModel
 		ListBySite(ctx context.Context, siteID string, limit int) ([]ProbeLogs, error)
+		ListBySitePage(ctx context.Context, siteID string, q ProbeLogsSiteQuery) ([]ProbeLogs, int64, error)
 		FindLatestBySite(ctx context.Context, siteID string) (*ProbeLogs, error)
+	}
+
+	// ProbeLogsSiteQuery carries filter and pagination options for one site's probe logs
+	// (单站探测日志分页与结果筛选参数)
+	ProbeLogsSiteQuery struct {
+		Success  *bool
+		Page     int
+		PageSize int
 	}
 
 	customProbeLogsModel struct {
@@ -41,6 +50,48 @@ func (m *customProbeLogsModel) ListBySite(ctx context.Context, siteID string, li
 		Limit(limit).
 		Find(&rows).Error
 	return rows, err
+}
+
+// ListBySitePage returns a paginated slice of probe logs for siteID filtered optionally by success,
+// ordered newest first. Callers must verify site ownership before invoking this method.
+// (分页查询指定站点的探测日志，支持按成功/失败过滤，按时间倒序；调用方须先校验站点归属。)
+func (m *customProbeLogsModel) ListBySitePage(ctx context.Context, siteID string, q ProbeLogsSiteQuery) ([]ProbeLogs, int64, error) {
+	rows := make([]ProbeLogs, 0)
+	if siteID == "" {
+		return rows, 0, nil
+	}
+	page := q.Page
+	if page < 1 {
+		page = 1
+	}
+	pageSize := q.PageSize
+	if pageSize < 1 {
+		pageSize = 20
+	}
+	if pageSize > 100 {
+		pageSize = 100
+	}
+
+	base := m.conn.WithContext(ctx).Model(&ProbeLogs{}).Where("site_id = ?", siteID)
+	if q.Success != nil {
+		base = base.Where("success = ?", *q.Success)
+	}
+
+	var total int64
+	if err := base.Count(&total).Error; err != nil {
+		return rows, 0, err
+	}
+	if total == 0 {
+		return rows, 0, nil
+	}
+
+	offset := (page - 1) * pageSize
+	err := base.
+		Order("created_at DESC, id DESC").
+		Limit(pageSize).
+		Offset(offset).
+		Find(&rows).Error
+	return rows, total, err
 }
 
 // FindLatestBySite returns the newest probe log for siteID, or (nil, nil) when none exists

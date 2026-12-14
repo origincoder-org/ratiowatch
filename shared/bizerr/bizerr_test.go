@@ -26,6 +26,7 @@ func TestErrorCodeTableAndLocales(t *testing.T) {
 		{name: "PublicSnapshotNotFound", err: PublicSnapshotNotFound, refCode: RCPublicSnapshotNotFound, httpStatus: http.StatusNotFound, class: "notfound"},
 		{name: "PublicReportNotFound", err: PublicReportNotFound, refCode: RCPublicReportNotFound, httpStatus: http.StatusNotFound, class: "notfound"},
 		{name: "PublicAppealNotFound", err: PublicAppealNotFound, refCode: RCPublicAppealNotFound, httpStatus: http.StatusNotFound, class: "notfound"},
+		{name: "SessionNotFound", err: SessionNotFound, refCode: RCSessionNotFound, httpStatus: http.StatusNotFound, class: "notfound"},
 		{name: "PublicSiteBlocked", err: PublicSiteBlocked, refCode: RCPublicSiteBlocked, httpStatus: http.StatusGone, class: "gone"},
 		{name: "PublicRecheckCooldown", err: PublicRecheckCooldown, refCode: RCPublicRecheckCooldown, httpStatus: http.StatusTooManyRequests, class: "too_many_requests"},
 		{name: "SiteProbeCooldown", err: SiteProbeCooldown, refCode: RCSiteProbeCooldown, httpStatus: http.StatusTooManyRequests, class: "too_many_requests"},
@@ -42,6 +43,7 @@ func TestErrorCodeTableAndLocales(t *testing.T) {
 		RCPublicSnapshotNotFound != 404006 ||
 		RCPublicReportNotFound != 404007 ||
 		RCPublicAppealNotFound != 404008 ||
+		RCSessionNotFound != 404009 ||
 		RCPublicSiteBlocked != 410001 ||
 		RCPublicRecheckCooldown != 429001 ||
 		RCSiteProbeCooldown != 429002 {

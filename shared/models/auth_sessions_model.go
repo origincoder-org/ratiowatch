@@ -2,9 +2,11 @@ package models
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 var _ AuthSessionsModel = (*customAuthSessionsModel)(nil)
@@ -15,7 +17,10 @@ type (
 	AuthSessionsModel interface {
 		authSessionsModel
 		FindByTokenHash(ctx context.Context, tokenHash []byte) (*AuthSessions, error)
+		ListActiveByUser(ctx context.Context, userID string, now time.Time) ([]AuthSessions, error)
+		FindActiveByIDAndUser(ctx context.Context, id, userID string, now time.Time) (*AuthSessions, error)
 		RevokeByIDAndUser(ctx context.Context, id, userID string, revokedAt time.Time) (int64, error)
+		RevokeOthersByUser(ctx context.Context, userID, keepSessionID string, revokedAt time.Time) ([][]byte, error)
 		RevokeAllByUser(ctx context.Context, userID string, revokedAt time.Time) (int64, error)
 		TouchLastSeen(ctx context.Context, id string, seenAt time.Time) (int64, error)
 	}
@@ -39,6 +44,65 @@ func (m *customAuthSessionsModel) FindByTokenHash(ctx context.Context, tokenHash
 		return nil, nil
 	}
 	return first[AuthSessions](m.conn.WithContext(ctx).Where("token_hash = ?", tokenHash))
+}
+
+// ListActiveByUser returns all non-deleted, non-revoked, unexpired sessions belonging to userID,
+// ordered by most recently active first.
+// (查询当前用户所有未软删、未吊销且未过期的活跃会话，按最近活跃时间倒序排列。)
+func (m *customAuthSessionsModel) ListActiveByUser(ctx context.Context, userID string, now time.Time) ([]AuthSessions, error) {
+	rows := make([]AuthSessions, 0)
+	if userID == "" {
+		return rows, nil
+	}
+	err := m.conn.WithContext(ctx).
+		Where("user_id = ? AND revoked_at IS NULL AND expires_at > ?", userID, now).
+		Order("COALESCE(last_seen_at, created_at) DESC, id DESC").
+		Find(&rows).Error
+	return rows, err
+}
+
+// FindActiveByIDAndUser returns the live, non-revoked, unexpired session matching (id, userID), or (nil, nil).
+// (按会话 ID 与用户归属查询未软删、未吊销且未过期的活跃会话，不存在或越权返回 nil, nil。)
+func (m *customAuthSessionsModel) FindActiveByIDAndUser(ctx context.Context, id, userID string, now time.Time) (*AuthSessions, error) {
+	if id == "" || userID == "" {
+		return nil, nil
+	}
+	return first[AuthSessions](m.conn.WithContext(ctx).
+		Where("id = ? AND user_id = ? AND revoked_at IS NULL AND expires_at > ?", id, userID, now))
+}
+
+// RevokeOthersByUser conditionally revokes all live non-revoked sessions owned by userID except keepSessionID,
+// returning the revoked token_hash slices so callers can immediately evict them from the auth cache after commit.
+// (条件批量吊销指定用户除当前会话外的全部未吊销会话，并返回被吊销会话的 token_hash 列表供提交后清缓存。)
+func (m *customAuthSessionsModel) RevokeOthersByUser(ctx context.Context, userID, keepSessionID string, revokedAt time.Time) ([][]byte, error) {
+	if userID == "" {
+		return nil, nil
+	}
+	var revoked []AuthSessions
+	q := m.conn.WithContext(ctx).
+		Model(&revoked).
+		Clauses(clause.Returning{
+			Columns: []clause.Column{
+				{Name: "token_hash"},
+			},
+		}).
+		Where("user_id = ? AND revoked_at IS NULL", userID)
+	if keepSessionID != "" {
+		q = q.Where("id <> ?", keepSessionID)
+	}
+	if err := q.Updates(map[string]any{
+		"revoked_at": revokedAt,
+		"updated_at": gorm.Expr("now()"),
+	}).Error; err != nil {
+		return nil, err
+	}
+	hashes := make([][]byte, 0, len(revoked))
+	for _, s := range revoked {
+		if len(s.TokenHash) > 0 {
+			hashes = append(hashes, slices.Clone(s.TokenHash))
+		}
+	}
+	return hashes, nil
 }
 
 // RevokeByIDAndUser conditionally revokes a single session owned by userID that has not yet been revoked.

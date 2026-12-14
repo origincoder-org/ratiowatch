@@ -23,6 +23,7 @@ type (
 		ReviveOrInsert(ctx context.Context, data *MonitoredSites) (*MonitoredSites, error)
 		ListActive(ctx context.Context) ([]MonitoredSites, error)
 		ListByUser(ctx context.Context, userID string) ([]MonitoredSites, error)
+		ListByIDsAndUserUnscoped(ctx context.Context, ids []string, userID string) ([]MonitoredSites, error)
 		CountByUser(ctx context.Context, userID string) (int64, error)
 		UpdateConfig(ctx context.Context, id string, fields MonitoredSiteConfigUpdate) error
 		RecordProbeSuccess(ctx context.Context, id string, probedAt time.Time, latestGroupsJSON string) error
@@ -37,11 +38,16 @@ type (
 
 	// MonitoredSiteConfigUpdate carries optional mutable fields for a monitored site (监控站点的可选更新字段)
 	MonitoredSiteConfigUpdate struct {
-		Protocol   *domain.SiteProtocol
-		ProxyMode  *domain.ProxyMode
-		RatioPath  *string
-		SiteKey    *string
-		ChannelIds *string
+		Protocol           *domain.SiteProtocol
+		ProxyMode          *domain.ProxyMode
+		RatioPath          *string
+		SiteKey            *string
+		ChannelIds         *string
+		Remark             *string
+		Muted              *bool
+		NotifyOnlyIncrease *bool
+		MinDeltaBps        *int64
+		AggregateAlerts    *bool
 	}
 )
 
@@ -110,25 +116,59 @@ func (m *customMonitoredSitesModel) ReviveOrInsert(ctx context.Context, data *Mo
 		data.Status = domain.SiteStatusActive
 	}
 
+	// Explicitly select inserted columns so GORM never skips zero-value fields with non-zero DB defaults
+	// such as aggregate_alerts=false (显式指定写入列，防止 GORM 因 default:true 标签跳过 false 零值)
+	insertCols := []string{
+		"UserId",
+		"SiteKey",
+		"Host",
+		"Protocol",
+		"ProxyMode",
+		"RatioPath",
+		"ChannelIds",
+		"Remark",
+		"Muted",
+		"NotifyOnlyIncrease",
+		"MinDeltaBps",
+		"AggregateAlerts",
+		"Status",
+		"FailStreak",
+		"LastOkAt",
+		"LastProbeAt",
+		"LastError",
+		"LatestGroupsJson",
+		"CreatedAt",
+		"UpdatedAt",
+	}
+	if data.Id != "" {
+		insertCols = append([]string{"Id"}, insertCols...)
+	}
+
 	res := m.conn.WithContext(ctx).
+		Select(insertCols).
 		Clauses(
 			clause.OnConflict{
 				Columns: []clause.Column{{Name: "site_key"}},
 				DoUpdates: clause.Assignments(map[string]any{
-					"user_id":            gorm.Expr("EXCLUDED.user_id"),
-					"host":               gorm.Expr("EXCLUDED.host"),
-					"protocol":           gorm.Expr("EXCLUDED.protocol"),
-					"proxy_mode":         gorm.Expr("EXCLUDED.proxy_mode"),
-					"ratio_path":         gorm.Expr("EXCLUDED.ratio_path"),
-					"channel_ids":        gorm.Expr("EXCLUDED.channel_ids"),
-					"status":             gorm.Expr("EXCLUDED.status"),
-					"fail_streak":        0,
-					"last_ok_at":         gorm.Expr("EXCLUDED.last_ok_at"),
-					"last_probe_at":      gorm.Expr("EXCLUDED.last_probe_at"),
-					"last_error":         gorm.Expr("EXCLUDED.last_error"),
-					"latest_groups_json": gorm.Expr("EXCLUDED.latest_groups_json"),
-					"updated_at":         gorm.Expr("now()"),
-					"deleted_at":         nil,
+					"user_id":              gorm.Expr("EXCLUDED.user_id"),
+					"host":                 gorm.Expr("EXCLUDED.host"),
+					"protocol":             gorm.Expr("EXCLUDED.protocol"),
+					"proxy_mode":           gorm.Expr("EXCLUDED.proxy_mode"),
+					"ratio_path":           gorm.Expr("EXCLUDED.ratio_path"),
+					"channel_ids":          gorm.Expr("EXCLUDED.channel_ids"),
+					"remark":               gorm.Expr("EXCLUDED.remark"),
+					"muted":                gorm.Expr("EXCLUDED.muted"),
+					"notify_only_increase": gorm.Expr("EXCLUDED.notify_only_increase"),
+					"min_delta_bps":        gorm.Expr("EXCLUDED.min_delta_bps"),
+					"aggregate_alerts":     gorm.Expr("EXCLUDED.aggregate_alerts"),
+					"status":               gorm.Expr("EXCLUDED.status"),
+					"fail_streak":          0,
+					"last_ok_at":           gorm.Expr("EXCLUDED.last_ok_at"),
+					"last_probe_at":        gorm.Expr("EXCLUDED.last_probe_at"),
+					"last_error":           gorm.Expr("EXCLUDED.last_error"),
+					"latest_groups_json":   gorm.Expr("EXCLUDED.latest_groups_json"),
+					"updated_at":           gorm.Expr("now()"),
+					"deleted_at":           nil,
 				}),
 				Where: clause.Where{
 					Exprs: []clause.Expression{
@@ -169,6 +209,21 @@ func (m *customMonitoredSitesModel) ListByUser(ctx context.Context, userID strin
 	return rows, err
 }
 
+// ListByIDsAndUserUnscoped returns sites owned by userID matching ids including soft-deleted rows
+// so historical alert events can still display site host and remark
+// (按 ID 列表与用户归属批量查询站点，包含已软删记录，用于告警历史回显站点域名与备注)
+func (m *customMonitoredSitesModel) ListByIDsAndUserUnscoped(ctx context.Context, ids []string, userID string) ([]MonitoredSites, error) {
+	rows := make([]MonitoredSites, 0)
+	if len(ids) == 0 || userID == "" {
+		return rows, nil
+	}
+	err := m.conn.WithContext(ctx).
+		Unscoped().
+		Where("id IN ? AND user_id = ?", ids, userID).
+		Find(&rows).Error
+	return rows, err
+}
+
 // CountByUser counts non-deleted monitored sites owned by userID for quota checks
 // (统计用户当前未软删的监控站点数，用于创建站点配额校验)
 func (m *customMonitoredSitesModel) CountByUser(ctx context.Context, userID string) (int64, error) {
@@ -205,6 +260,21 @@ func (m *customMonitoredSitesModel) UpdateConfig(ctx context.Context, id string,
 	}
 	if fields.ChannelIds != nil {
 		updates["channel_ids"] = *fields.ChannelIds
+	}
+	if fields.Remark != nil {
+		updates["remark"] = *fields.Remark
+	}
+	if fields.Muted != nil {
+		updates["muted"] = *fields.Muted
+	}
+	if fields.NotifyOnlyIncrease != nil {
+		updates["notify_only_increase"] = *fields.NotifyOnlyIncrease
+	}
+	if fields.MinDeltaBps != nil {
+		updates["min_delta_bps"] = *fields.MinDeltaBps
+	}
+	if fields.AggregateAlerts != nil {
+		updates["aggregate_alerts"] = *fields.AggregateAlerts
 	}
 	if len(updates) == 1 {
 		return nil

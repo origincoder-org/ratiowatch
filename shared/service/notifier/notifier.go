@@ -129,7 +129,7 @@ func ShouldUseProxy(kind domain.ChannelKind, cfg probe.ProxySettings) bool {
 	switch kind {
 	case domain.ChannelKindTelegram:
 		return cfg.ForTelegram || cfg.ForAllNotify
-	case domain.ChannelKindWecom, domain.ChannelKindDingTalk:
+	case domain.ChannelKindWecom, domain.ChannelKindDingTalk, domain.ChannelKindFeishu, domain.ChannelKindWebhook:
 		return cfg.ForAllNotify
 	default:
 		return false

@@ -79,6 +79,10 @@ func (s *Service) ValidateAndMask(kind domain.ChannelKind, raw Config) (clean Co
 			ChatID:   chatID,
 		}
 		return clean, maskTelegramChatID(chatID), false, nil
+
+	case domain.ChannelKindFeishu, domain.ChannelKindWebhook:
+		// Placeholder until Feishu and generic JSON Webhook channel delivery is wired (飞书与通用 Webhook 渠道校验与外发占位)
+		return Config{}, "", false, fmt.Errorf("%w: channel kind %s", bizerr.NotImplemented, kind)
 	}
 
 	return Config{}, "", false, fmt.Errorf("%w: unsupported channel kind", bizerr.ChannelConfigInvalid)

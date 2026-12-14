@@ -407,6 +407,10 @@ func ChannelKindLabelZh(kind domain.ChannelKind) string {
 		return "钉钉"
 	case domain.ChannelKindTelegram:
 		return "Telegram"
+	case domain.ChannelKindFeishu:
+		return "飞书"
+	case domain.ChannelKindWebhook:
+		return "通用 Webhook"
 	default:
 		return "未知渠道"
 	}

@@ -15,12 +15,13 @@ type LoginReq struct {
 }
 
 type UserProfile struct {
-	Id        string `json:"id"`         // 用户 ID
-	Email     string `json:"email"`      // 邮箱
-	Nickname  string `json:"nickname"`   // 昵称
-	Role      string `json:"role"`       // 账号角色（user / admin）
-	Status    string `json:"status"`     // 账号状态（active / disabled）
-	CreatedAt int64  `json:"created_at"` // 注册时间（Unix 秒）
+	Id         string `json:"id"`          // 用户 ID
+	Email      string `json:"email"`       // 邮箱
+	Nickname   string `json:"nickname"`    // 昵称
+	NotifyLang string `json:"notify_lang"` // 通知推送语言（zh / en）
+	Role       string `json:"role"`        // 账号角色（user / admin）
+	Status     string `json:"status"`      // 账号状态（active / disabled）
+	CreatedAt  int64  `json:"created_at"`  // 注册时间（Unix 秒）
 }
 
 type AuthResp struct {
@@ -42,6 +43,43 @@ type AuthConfigResp struct {
 	RegisterEnabled  bool   `json:"register_enabled"`   // 服务端是否开放邮箱自助注册
 	TurnstileEnabled bool   `json:"turnstile_enabled"`  // 服务端是否开启 Cloudflare Turnstile 人机验证
 	TurnstileSiteKey string `json:"turnstile_site_key"` // Cloudflare Turnstile 公开 Site Key（关闭或配置异常时为空）
+}
+
+type UpdateMeReq struct {
+	Nickname   *string `json:"nickname,optional" validate:"omitempty,max=64"`         // 可选更新昵称（trim 后最多 64 字符）
+	NotifyLang *string `json:"notify_lang,optional" validate:"omitempty,oneof=zh en"` // 可选更新通知推送语言（zh / en）
+}
+
+type ChangePasswordReq struct {
+	CurrentPassword string `json:"current_password" validate:"required,max=256"` // 当前登录密码
+	NewPassword     string `json:"new_password" validate:"required,min=8"`       // 新登录密码（8–72 字节，不可与当前密码相同）
+}
+
+type ChangePasswordResp struct {
+	Ok                  bool  `json:"ok"`                    // 是否修改成功
+	RevokedSessionCount int64 `json:"revoked_session_count"` // 本次同步吊销的其他设备会话数
+}
+
+type SessionItem struct {
+	Id         string `json:"id"`           // 会话 ID
+	Ip         string `json:"ip"`           // 登录来源 IP
+	UserAgent  string `json:"user_agent"`   // 登录客户端 User-Agent
+	CreatedAt  int64  `json:"created_at"`   // 创建时间（Unix 秒）
+	LastSeenAt int64  `json:"last_seen_at"` // 最近活跃时间（Unix 秒，0 表示暂无）
+	ExpiresAt  int64  `json:"expires_at"`   // 会话过期时间（Unix 秒）
+	IsCurrent  bool   `json:"is_current"`   // 是否为当前正在使用的会话
+}
+
+type ListSessionsResp struct {
+	Items []SessionItem `json:"items"` // 活跃会话列表（按最近活跃时间倒序）
+}
+
+type RevokeSessionReq struct {
+	Id string `path:"id" validate:"required,max=64"` // 目标会话 ID（不可为当前会话）
+}
+
+type RevokeSessionResp struct {
+	Ok bool `json:"ok"` // 是否吊销成功
 }
 
 type PreviewGroupItem struct {
@@ -89,23 +127,28 @@ type FollowedGroupBrief struct {
 }
 
 type FollowedSiteItem struct {
-	Id             string               `json:"id"`              // 关注站点 ID
-	Host           string               `json:"host"`            // 站点域名
-	Protocol       string               `json:"protocol"`        // 站点协议（sub2api / newapi）
-	RatioPath      string               `json:"ratio_path"`      // 生效的倍率接口路径
-	IsCustomPath   bool                 `json:"is_custom_path"`  // 是否自定义路径
-	ProxyMode      string               `json:"proxy_mode"`      // 单站出站代理模式（auto / proxy / direct）
-	Status         string               `json:"status"`          // 站点探测状态（active / error）
-	FailStreak     int                  `json:"fail_streak"`     // 连续探测失败次数
-	LastOkAt       int64                `json:"last_ok_at"`      // 最近一次探测成功时间（Unix 秒，0 表示暂无）
-	LastProbeAt    int64                `json:"last_probe_at"`   // 最近一次探测时间（Unix 秒，0 表示暂无）
-	LastError      string               `json:"last_error"`      // 最近一次脱敏错误摘要
-	ChannelIds     []string             `json:"channel_ids"`     // 绑定的报警渠道 ID 列表
-	FollowedGroups []FollowedGroupBrief `json:"followed_groups"` // 已关注的分组摘要列表
-	LatestGroups   []PreviewGroupItem   `json:"latest_groups"`   // 最近一次采集到的全部分组快照
-	RepDeltaBps    int64                `json:"rep_delta_bps"`   // 站点今日代表涨跌幅万分比
-	RepDirection   string               `json:"rep_direction"`   // 站点今日代表涨跌方向（up / down / flat）
-	MissingCount   int                  `json:"missing_count"`   // 缺失态关注分组数量
+	Id                 string               `json:"id"`                   // 关注站点 ID
+	Host               string               `json:"host"`                 // 站点域名
+	Protocol           string               `json:"protocol"`             // 站点协议（sub2api / newapi）
+	RatioPath          string               `json:"ratio_path"`           // 生效的倍率接口路径
+	IsCustomPath       bool                 `json:"is_custom_path"`       // 是否自定义路径
+	ProxyMode          string               `json:"proxy_mode"`           // 单站出站代理模式（auto / proxy / direct）
+	Status             string               `json:"status"`               // 站点探测状态（active / error）
+	FailStreak         int                  `json:"fail_streak"`          // 连续探测失败次数
+	LastOkAt           int64                `json:"last_ok_at"`           // 最近一次探测成功时间（Unix 秒，0 表示暂无）
+	LastProbeAt        int64                `json:"last_probe_at"`        // 最近一次探测时间（Unix 秒，0 表示暂无）
+	LastError          string               `json:"last_error"`           // 最近一次脱敏错误摘要
+	ChannelIds         []string             `json:"channel_ids"`          // 绑定的报警渠道 ID 列表
+	FollowedGroups     []FollowedGroupBrief `json:"followed_groups"`      // 已关注的分组摘要列表
+	LatestGroups       []PreviewGroupItem   `json:"latest_groups"`        // 最近一次采集到的全部分组快照
+	RepDeltaBps        int64                `json:"rep_delta_bps"`        // 站点今日代表涨跌幅万分比
+	RepDirection       string               `json:"rep_direction"`        // 站点今日代表涨跌方向（up / down / flat）
+	MissingCount       int                  `json:"missing_count"`        // 缺失态关注分组数量
+	Remark             string               `json:"remark"`               // 站点备注名（选填，最多 64 字符）
+	Muted              bool                 `json:"muted"`                // 站点静音开关（开启后事件仍落库但不外发）
+	NotifyOnlyIncrease bool                 `json:"notify_only_increase"` // 仅涨价通知开关
+	MinDeltaBps        int64                `json:"min_delta_bps"`        // 最小波动幅度门槛（万分比，0 表示不过滤）
+	AggregateAlerts    bool                 `json:"aggregate_alerts"`     // 单站同轮多条告警聚合推送开关
 }
 
 type ListFollowsResp struct {
@@ -123,21 +166,31 @@ type FollowGroupInput struct {
 }
 
 type CreateFollowReq struct {
-	Host       string             `json:"host" validate:"required,max=512"`                   // 站点域名或完整网址
-	Protocol   string             `json:"protocol" validate:"required,max=32"`                // 站点协议（sub2api / newapi）
-	RatioPath  string             `json:"ratio_path,optional" validate:"max=255"`             // 可选自定义倍率接口相对路径
-	ProxyMode  string             `json:"proxy_mode,optional" validate:"max=16"`              // 可选出站代理访问方式（auto / proxy / direct）
-	Groups     []FollowGroupInput `json:"groups" validate:"required,min=1,dive"`              // 勾选关注的分组列表
-	ChannelIds []string           `json:"channel_ids,optional" validate:"max=50,dive,max=64"` // 勾选绑定的报警渠道 ID 列表
+	Host               string             `json:"host" validate:"required,max=512"`                             // 站点域名或完整网址
+	Protocol           string             `json:"protocol" validate:"required,max=32"`                          // 站点协议（sub2api / newapi）
+	RatioPath          string             `json:"ratio_path,optional" validate:"max=255"`                       // 可选自定义倍率接口相对路径
+	ProxyMode          string             `json:"proxy_mode,optional" validate:"max=16"`                        // 可选出站代理访问方式（auto / proxy / direct）
+	Groups             []FollowGroupInput `json:"groups" validate:"required,min=1,dive"`                        // 勾选关注的分组列表
+	ChannelIds         []string           `json:"channel_ids,optional" validate:"max=50,dive,max=64"`           // 勾选绑定的报警渠道 ID 列表
+	Remark             string             `json:"remark,optional" validate:"max=64"`                            // 可选站点备注名（trim 后最多 64 字符）
+	Muted              *bool              `json:"muted,optional"`                                               // 可选站点静音开关（省略默认 false）
+	NotifyOnlyIncrease *bool              `json:"notify_only_increase,optional"`                                // 可选仅涨价通知开关（省略默认 false）
+	MinDeltaBps        *int64             `json:"min_delta_bps,optional" validate:"omitempty,min=0,max=100000"` // 可选最小波动门槛万分比（0..100000，省略默认 0）
+	AggregateAlerts    *bool              `json:"aggregate_alerts,optional"`                                    // 可选单站同轮聚合推送开关（省略默认 true）
 }
 
 type UpdateFollowReq struct {
-	Id             string   `path:"id" validate:"required,max=64"`                      // 关注站点 ID
-	Protocol       *string  `json:"protocol,optional" validate:"omitempty,max=32"`      // 可选更新站点协议（sub2api / newapi）
-	RatioPath      *string  `json:"ratio_path,optional" validate:"omitempty,max=255"`   // 可选更新倍率接口路径（传空串恢复默认）
-	ProxyMode      *string  `json:"proxy_mode,optional" validate:"omitempty,max=16"`    // 可选更新出站代理访问方式（auto / proxy / direct）
-	ChannelIds     []string `json:"channel_ids,optional" validate:"max=50,dive,max=64"` // 可选更新绑定报警渠道 ID 列表
-	UpdateChannels bool     `json:"update_channels,optional"`                           // 是否覆盖更新绑定渠道（允许清空）
+	Id                 string   `path:"id" validate:"required,max=64"`                                // 关注站点 ID
+	Protocol           *string  `json:"protocol,optional" validate:"omitempty,max=32"`                // 可选更新站点协议（sub2api / newapi）
+	RatioPath          *string  `json:"ratio_path,optional" validate:"omitempty,max=255"`             // 可选更新倍率接口路径（传空串恢复默认）
+	ProxyMode          *string  `json:"proxy_mode,optional" validate:"omitempty,max=16"`              // 可选更新出站代理访问方式（auto / proxy / direct）
+	ChannelIds         []string `json:"channel_ids,optional" validate:"max=50,dive,max=64"`           // 可选更新绑定报警渠道 ID 列表
+	UpdateChannels     bool     `json:"update_channels,optional"`                                     // 是否覆盖更新绑定渠道（允许清空）
+	Remark             *string  `json:"remark,optional" validate:"omitempty,max=64"`                  // 可选更新站点备注名（trim 后最多 64 字符）
+	Muted              *bool    `json:"muted,optional"`                                               // 可选更新站点静音开关
+	NotifyOnlyIncrease *bool    `json:"notify_only_increase,optional"`                                // 可选更新仅涨价通知开关
+	MinDeltaBps        *int64   `json:"min_delta_bps,optional" validate:"omitempty,min=0,max=100000"` // 可选更新最小波动门槛万分比（0..100000）
+	AggregateAlerts    *bool    `json:"aggregate_alerts,optional"`                                    // 可选更新单站同轮聚合推送开关
 }
 
 type DeleteFollowReq struct {
@@ -175,20 +228,52 @@ type ProbeFollowResp struct {
 	ProbedAt        int64            `json:"probed_at"`        // 本次探测完成时间（Unix 秒）
 }
 
+type ListFollowProbesReq struct {
+	Id       string `path:"id" validate:"required,max=64"`                       // 关注站点 ID
+	Success  string `form:"success,default=all" validate:"oneof=all true false"` // 探测结果筛选（all 全部 / true 成功 / false 失败）
+	Page     int    `form:"page,default=1" validate:"min=1"`                     // 页码（从 1 开始，默认 1）
+	PageSize int    `form:"page_size,default=20" validate:"min=1,max=100"`       // 每页条数（默认 20，最大 100）
+}
+
+type ProbeLogItem struct {
+	Id            string `json:"id"`             // 探测日志 ID
+	SiteId        string `json:"site_id"`        // 所属关注站点 ID
+	TriggerSource string `json:"trigger_source"` // 触发来源（schedule / manual / create）
+	HttpStatus    int    `json:"http_status"`    // 上游 HTTP 状态码
+	Success       bool   `json:"success"`        // 探测是否成功
+	GroupCount    int    `json:"group_count"`    // 解析到的分组总数
+	DurationMs    int64  `json:"duration_ms"`    // 探测耗时（毫秒）
+	ErrorMessage  string `json:"error_message"`  // 失败原因脱敏摘要
+	CreatedAt     int64  `json:"created_at"`     // 探测记录时间（Unix 秒）
+}
+
+type ListFollowProbesResp struct {
+	SiteId     string         `json:"site_id"`     // 所属关注站点 ID
+	SiteHost   string         `json:"site_host"`   // 所属站点域名
+	SiteRemark string         `json:"site_remark"` // 所属站点备注名
+	Items      []ProbeLogItem `json:"items"`       // 探测日志列表
+	Total      int64          `json:"total"`       // 命中的总条数
+	Page       int            `json:"page"`        // 当前页码
+	PageSize   int            `json:"page_size"`   // 每页条数
+}
+
 type TodayRatiosReq struct {
-	SiteId   string `form:"site_id,optional" validate:"omitempty,max=64"`                // 可选按站点 ID 过滤
-	Filter   string `form:"filter,default=changed" validate:"oneof=changed up down all"` // 筛选方向（changed 有变化 / up 上涨 / down 下跌 / all 全部）
-	Q        string `form:"q,optional" validate:"omitempty,max=128"`                     // 搜索关键词（站点域名、分组名、原名或协议）
-	Page     int    `form:"page,default=1" validate:"min=1"`                             // 页码（从 1 开始，默认 1）
-	PageSize int    `form:"page_size,default=20" validate:"min=1,max=100"`               // 每页条数（默认 20，最大 100）
+	SiteId   string `form:"site_id,optional" validate:"omitempty,max=64"`                                                 // 可选按站点 ID 过滤
+	Filter   string `form:"filter,default=changed" validate:"oneof=changed up down all exceeded missing"`                 // 筛选方向（changed 有变化 / up 上涨 / down 下跌 / all 全部 / exceeded 超上限 / missing 缺失下架）
+	Q        string `form:"q,optional" validate:"omitempty,max=128"`                                                      // 搜索关键词（站点域名、站点备注、分组名、原名或协议）
+	SortBy   string `form:"sort_by,default=default" validate:"oneof=default site group today_ratio delta_bps updated_at"` // 排序字段（default 默认 / site 站点 / group 分组 / today_ratio 今日倍率 / delta_bps 涨跌幅 / updated_at 更新时间）
+	SortDir  string `form:"sort_dir,default=desc" validate:"oneof=asc desc"`                                              // 排序方向（asc 升序 / desc 降序）
+	Page     int    `form:"page,default=1" validate:"min=1"`                                                              // 页码（从 1 开始，默认 1）
+	PageSize int    `form:"page_size,default=20" validate:"min=1,max=100"`                                                // 每页条数（默认 20，最大 100）
 }
 
 type TodayRatioCounts struct {
-	Changed int `json:"changed"` // 今日有涨跌变化与缺失态的分组总数
-	Up      int `json:"up"`      // 今日上涨的活跃分组数
-	Down    int `json:"down"`    // 今日下跌的活跃分组数
-	All     int `json:"all"`     // 全部关注分组数
-	Missing int `json:"missing"` // 缺失态关注分组数
+	Changed  int `json:"changed"`  // 今日有涨跌变化、超上限与缺失态的分组总数
+	Up       int `json:"up"`       // 今日上涨的活跃分组数
+	Down     int `json:"down"`     // 今日下跌的活跃分组数
+	All      int `json:"all"`      // 全部关注分组数
+	Exceeded int `json:"exceeded"` // 超过设定上限的活跃分组数
+	Missing  int `json:"missing"`  // 缺失态关注分组数
 }
 
 type RatioTrendPoint struct {
@@ -201,6 +286,8 @@ type RatioTrendPoint struct {
 type TodayRatioItem struct {
 	SiteId               string             `json:"site_id"`                // 所属关注站点 ID
 	SiteHost             string             `json:"site_host"`              // 所属站点域名
+	SiteRemark           string             `json:"site_remark"`            // 所属站点备注名
+	SiteMuted            bool               `json:"site_muted"`             // 所属站点是否已静音
 	Protocol             string             `json:"protocol"`               // 站点协议（sub2api / newapi）
 	RatioPath            string             `json:"ratio_path"`             // 生效倍率接口路径
 	IsCustomPath         bool               `json:"is_custom_path"`         // 是否自定义路径
@@ -260,16 +347,19 @@ type RatioHistoryResp struct {
 }
 
 type ChannelItem struct {
-	Id            string `json:"id"`              // 报警渠道 ID
-	Kind          string `json:"kind"`            // 渠道类型（wecom / dingtalk / telegram）
-	Name          string `json:"name"`            // 渠道备注名称
-	MaskedTarget  string `json:"masked_target"`   // 脱敏后的推送目标摘要
-	HasSecret     bool   `json:"has_secret"`      // 是否已配置加签密钥（钉钉）
-	Enabled       bool   `json:"enabled"`         // 是否启用
-	LastTestAt    int64  `json:"last_test_at"`    // 最近一次测试发送时间（Unix 秒，0 表示暂无）
-	LastTestError string `json:"last_test_error"` // 最近一次测试失败脱敏摘要
-	CreatedAt     int64  `json:"created_at"`      // 创建时间（Unix 秒）
-	UpdatedAt     int64  `json:"updated_at"`      // 更新时间（Unix 秒）
+	Id                 string `json:"id"`                   // 报警渠道 ID
+	Kind               string `json:"kind"`                 // 渠道类型（wecom / dingtalk / telegram / feishu / webhook）
+	Name               string `json:"name"`                 // 渠道备注名称
+	MaskedTarget       string `json:"masked_target"`        // 脱敏后的推送目标摘要
+	HasSecret          bool   `json:"has_secret"`           // 是否已配置加签密钥（钉钉 / 飞书 / Webhook）
+	Enabled            bool   `json:"enabled"`              // 是否启用
+	LastTestAt         int64  `json:"last_test_at"`         // 最近一次测试发送时间（Unix 秒，0 表示暂无）
+	LastTestError      string `json:"last_test_error"`      // 最近一次测试失败脱敏摘要
+	LastDeliveryAt     int64  `json:"last_delivery_at"`     // 最近一次真实告警投递时间（Unix 秒，0 表示暂无）
+	LastDeliveryStatus string `json:"last_delivery_status"` // 最近一次真实告警投递状态（pending / sent / failed / skipped，空表示暂无）
+	LastDeliveryError  string `json:"last_delivery_error"`  // 最近一次真实告警投递失败或跳过脱敏摘要
+	CreatedAt          int64  `json:"created_at"`           // 创建时间（Unix 秒）
+	UpdatedAt          int64  `json:"updated_at"`           // 更新时间（Unix 秒）
 }
 
 type ListChannelsResp struct {
@@ -277,10 +367,10 @@ type ListChannelsResp struct {
 }
 
 type CreateChannelReq struct {
-	Kind       string `json:"kind" validate:"required,max=32"`          // 渠道类型（wecom / dingtalk / telegram）
+	Kind       string `json:"kind" validate:"required,max=32"`          // 渠道类型（wecom / dingtalk / telegram / feishu / webhook）
 	Name       string `json:"name" validate:"required,max=100"`         // 渠道备注名称
-	WebhookUrl string `json:"webhook_url,optional" validate:"max=2048"` // 企业微信 / 钉钉 Webhook 地址
-	Secret     string `json:"secret,optional" validate:"max=512"`       // 钉钉选填加签密钥
+	WebhookUrl string `json:"webhook_url,optional" validate:"max=2048"` // 企微 / 钉钉 / 飞书 / 通用 Webhook 地址
+	Secret     string `json:"secret,optional" validate:"max=512"`       // 钉钉 / 飞书 / Webhook 选填加签密钥
 	BotToken   string `json:"bot_token,optional" validate:"max=512"`    // Telegram Bot Token
 	ChatId     string `json:"chat_id,optional" validate:"max=128"`      // Telegram Chat ID
 	Enabled    *bool  `json:"enabled,optional"`                         // 创建后是否立即启用（省略时默认 true）
@@ -290,7 +380,7 @@ type UpdateChannelReq struct {
 	Id          string  `path:"id" validate:"required,max=64"`                      // 报警渠道 ID
 	Name        *string `json:"name,optional" validate:"omitempty,max=100"`         // 可选更新备注名称
 	WebhookUrl  *string `json:"webhook_url,optional" validate:"omitempty,max=2048"` // 可选更新 Webhook 地址
-	Secret      *string `json:"secret,optional" validate:"omitempty,max=512"`       // 可选更新钉钉加签密钥
+	Secret      *string `json:"secret,optional" validate:"omitempty,max=512"`       // 可选更新加签密钥（钉钉 / 飞书 / Webhook）
 	ClearSecret bool    `json:"clear_secret,optional"`                              // 是否清除已配置的加签密钥
 	BotToken    *string `json:"bot_token,optional" validate:"omitempty,max=512"`    // 可选更新 Telegram Bot Token
 	ChatId      *string `json:"chat_id,optional" validate:"omitempty,max=128"`      // 可选更新 Telegram Chat ID
@@ -316,6 +406,55 @@ type TestChannelReq struct {
 type TestChannelResp struct {
 	Ok     bool  `json:"ok"`      // 测试消息是否发送成功
 	SentAt int64 `json:"sent_at"` // 发送完成时间（Unix 秒）
+}
+
+type ListAlertsReq struct {
+	SiteId         string `form:"site_id,optional" validate:"omitempty,max=64"`                                                                  // 可选按站点 ID 过滤
+	Kind           string `form:"kind,default=all" validate:"oneof=all ratio_changed group_missing threshold_exceeded group_renamed site_error"` // 可选按告警类型过滤
+	DeliveryStatus string `form:"delivery_status,default=all" validate:"oneof=all pending sent failed skipped"`                                  // 可选按投递状态过滤
+	Page           int    `form:"page,default=1" validate:"min=1"`                                                                               // 页码（从 1 开始，默认 1）
+	PageSize       int    `form:"page_size,default=20" validate:"min=1,max=100"`                                                                 // 每页条数（默认 20，最大 100）
+}
+
+type AlertDeliveryItem struct {
+	Id             string `json:"id"`              // 投递记录 ID
+	ChannelId      string `json:"channel_id"`      // 报警渠道 ID
+	ChannelKind    string `json:"channel_kind"`    // 渠道类型（wecom / dingtalk / telegram / feishu / webhook）
+	ChannelName    string `json:"channel_name"`    // 渠道名称（已软删渠道仍回显历史名）
+	MaskedTarget   string `json:"masked_target"`   // 脱敏后的推送目标摘要
+	ChannelDeleted bool   `json:"channel_deleted"` // 渠道是否已软删
+	Status         string `json:"status"`          // 投递状态（pending / sent / failed / skipped）
+	Attempts       int    `json:"attempts"`        // 尝试投递次数
+	SentAt         int64  `json:"sent_at"`         // 投递成功时间（Unix 秒，0 表示未发送）
+	LastError      string `json:"last_error"`      // 失败或跳过脱敏原因摘要
+	CreatedAt      int64  `json:"created_at"`      // 记录创建时间（Unix 秒）
+}
+
+type AlertEventItem struct {
+	Id                   string              `json:"id"`                     // 告警事件 ID
+	SiteId               string              `json:"site_id"`                // 所属监控站点 ID
+	SiteHost             string              `json:"site_host"`              // 所属站点域名
+	SiteRemark           string              `json:"site_remark"`            // 所属站点备注名
+	SiteProtocol         string              `json:"site_protocol"`          // 所属站点协议（sub2api / newapi）
+	BizDate              string              `json:"biz_date"`               // 北京时间业务日（YYYY-MM-DD）
+	GroupKey             string              `json:"group_key"`              // 分组绑定键
+	Kind                 string              `json:"kind"`                   // 告警类型（ratio_changed / group_missing / threshold_exceeded / group_renamed / site_error）
+	GroupName            string              `json:"group_name"`             // 触发时分组名
+	PreviousName         string              `json:"previous_name"`          // 原分组名（改名告警有效）
+	BaselineRatioMicros  int64               `json:"baseline_ratio_micros"`  // 对比基线微倍率
+	TodayRatioMicros     int64               `json:"today_ratio_micros"`     // 触发时最新微倍率
+	ThresholdRatioMicros int64               `json:"threshold_ratio_micros"` // 触发超限告警当时生效的上限微倍率（0 表示无）
+	DeltaBps             int64               `json:"delta_bps"`              // 涨跌幅万分比
+	HasYesterdayBaseline bool                `json:"has_yesterday_baseline"` // 是否命中昨日基线
+	TriggeredAt          int64               `json:"triggered_at"`           // 告警触发时间（Unix 秒）
+	Deliveries           []AlertDeliveryItem `json:"deliveries"`             // 关联的各渠道投递记录列表
+}
+
+type ListAlertsResp struct {
+	Items    []AlertEventItem `json:"items"`     // 告警事件列表
+	Total    int64            `json:"total"`     // 命中的总条数
+	Page     int              `json:"page"`      // 当前页码
+	PageSize int              `json:"page_size"` // 每页条数
 }
 
 type PublicSiteItem struct {

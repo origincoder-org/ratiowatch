@@ -29,6 +29,7 @@ type (
 		Email        *string           `gorm:"uniqueIndex;comment:规范化邮箱，只存小写"`
 		PasswordHash string            `gorm:"default:'';not null;comment:Argon2id密码哈希"`
 		Name         string            `gorm:"default:'';not null;comment:显示名"`
+		NotifyLang   string            `gorm:"default:'zh';not null;comment:通知推送语言 zh 中文 / en 英文"`
 		Role         domain.UserRole   `gorm:"default:10;not null;comment:角色 10 普通用户 / 20 管理员"`
 		Status       domain.UserStatus `gorm:"not null;comment:状态 10 正常 / 20 停用"`
 

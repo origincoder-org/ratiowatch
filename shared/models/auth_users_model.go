@@ -21,10 +21,18 @@ type (
 		UpdateRole(ctx context.Context, id string, from, to domain.UserRole) error
 		PromoteAndActivate(ctx context.Context, id string, fromRole domain.UserRole, fromStatus domain.UserStatus) error
 		RestoreBootstrapAdmin(ctx context.Context, id, passwordHash, name string) error
+		UpdateProfile(ctx context.Context, id string, fields AuthUserProfileUpdate) error
+		UpdatePasswordHash(ctx context.Context, id, passwordHash string) error
 	}
 
 	customAuthUsersModel struct {
 		*defaultAuthUsersModel
+	}
+
+	// AuthUserProfileUpdate carries optional self-service profile fields (用户自助资料可选更新字段)
+	AuthUserProfileUpdate struct {
+		Name       *string
+		NotifyLang *string
 	}
 )
 
@@ -95,5 +103,44 @@ func (m *customAuthUsersModel) RestoreBootstrapAdmin(ctx context.Context, id, pa
 			"status":        domain.UserActive,
 			"password_hash": passwordHash,
 			"name":          name,
+		}))
+}
+
+// UpdateProfile conditionally updates mutable self-service profile fields for an active user;
+// returns ErrConflict when the user is missing, soft-deleted, or no longer active
+// (条件更新启用态用户的昵称与通知语言偏好；账号不存在、已软删或已停用返回 ErrConflict)
+func (m *customAuthUsersModel) UpdateProfile(ctx context.Context, id string, fields AuthUserProfileUpdate) error {
+	if id == "" {
+		return ErrConflict
+	}
+	updates := map[string]any{
+		"updated_at": gorm.Expr("now()"),
+	}
+	if fields.Name != nil {
+		updates["name"] = *fields.Name
+	}
+	if fields.NotifyLang != nil {
+		updates["notify_lang"] = *fields.NotifyLang
+	}
+	if len(updates) == 1 {
+		return nil
+	}
+	return affected(m.conn.WithContext(ctx).Model(&AuthUsers{}).
+		Where("id = ? AND status = ?", id, domain.UserActive).
+		Updates(updates))
+}
+
+// UpdatePasswordHash conditionally replaces password_hash for an active user;
+// returns ErrConflict when the user is missing, soft-deleted, or disabled
+// (条件更新启用态用户的密码哈希；账号不存在、已软删或已停用返回 ErrConflict)
+func (m *customAuthUsersModel) UpdatePasswordHash(ctx context.Context, id, passwordHash string) error {
+	if id == "" || passwordHash == "" {
+		return ErrConflict
+	}
+	return affected(m.conn.WithContext(ctx).Model(&AuthUsers{}).
+		Where("id = ? AND status = ?", id, domain.UserActive).
+		Updates(map[string]any{
+			"password_hash": passwordHash,
+			"updated_at":    gorm.Expr("now()"),
 		}))
 }

@@ -48,6 +48,7 @@ const (
 	RCPublicSnapshotNotFound = 404006 // Public ratio snapshot does not exist (查价快照不存在)
 	RCPublicReportNotFound   = 404007 // Public monthly report does not exist or is unpublished (月度观察报告不存在)
 	RCPublicAppealNotFound   = 404008 // Public appeal record does not exist (异议申诉单不存在)
+	RCSessionNotFound        = 404009 // Auth session does not exist or does not belong to the caller (登录会话不存在或不属于当前用户)
 )
 
 const (

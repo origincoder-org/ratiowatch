@@ -6,6 +6,7 @@ import (
 
 	adminpublic "github.com/origincoder-org/ratiowatch/cmd/ratiowatch/internal/handler/admin/public"
 	adminsettings "github.com/origincoder-org/ratiowatch/cmd/ratiowatch/internal/handler/admin/settings"
+	alerts "github.com/origincoder-org/ratiowatch/cmd/ratiowatch/internal/handler/alerts"
 	auth "github.com/origincoder-org/ratiowatch/cmd/ratiowatch/internal/handler/auth"
 	channels "github.com/origincoder-org/ratiowatch/cmd/ratiowatch/internal/handler/channels"
 	follows "github.com/origincoder-org/ratiowatch/cmd/ratiowatch/internal/handler/follows"
@@ -74,6 +75,30 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Path:    "/me",
 					Handler: auth.GetMeHandler(serverCtx),
 				},
+				{
+					// 更新当前登录用户的昵称与通知推送语言偏好
+					Method:  http.MethodPatch,
+					Path:    "/me",
+					Handler: auth.UpdateMeHandler(serverCtx),
+				},
+				{
+					// 修改当前登录账号密码并吊销其他设备活跃会话
+					Method:  http.MethodPost,
+					Path:    "/auth/change-password",
+					Handler: auth.ChangePasswordHandler(serverCtx),
+				},
+				{
+					// 查询当前账号所有活跃登录会话列表
+					Method:  http.MethodGet,
+					Path:    "/auth/sessions",
+					Handler: auth.ListSessionsHandler(serverCtx),
+				},
+				{
+					// 踢出当前账号指定的其他活跃登录会话
+					Method:  http.MethodDelete,
+					Path:    "/auth/sessions/:id",
+					Handler: auth.RevokeSessionHandler(serverCtx),
+				},
 			}...,
 		),
 		rest.WithPrefix("/api"),
@@ -134,6 +159,12 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Path:    "/follows/:id/probe",
 					Handler: follows.ProbeFollowHandler(serverCtx),
 				},
+				{
+					// 分页查询单站历史探测日志
+					Method:  http.MethodGet,
+					Path:    "/follows/:id/probes",
+					Handler: follows.ListFollowProbesHandler(serverCtx),
+				},
 			}...,
 		),
 		rest.WithPrefix("/api"),
@@ -193,6 +224,21 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Method:  http.MethodPost,
 					Path:    "/channels/:id/test",
 					Handler: channels.TestChannelHandler(serverCtx),
+				},
+			}...,
+		),
+		rest.WithPrefix("/api"),
+	)
+
+	server.AddRoutes(
+		rest.WithMiddlewares(
+			[]rest.Middleware{serverCtx.GzipMiddleware, serverCtx.AuthMiddleware},
+			[]rest.Route{
+				{
+					// 分页查询当前用户的告警历史与关联投递明细
+					Method:  http.MethodGet,
+					Path:    "/alerts",
+					Handler: alerts.ListAlertsHandler(serverCtx),
 				},
 			}...,
 		),

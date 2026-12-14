@@ -231,6 +231,36 @@ END $$;
 			name:  "idx_public_appeals_status_created_at",
 			cols:  "(status, created_at DESC)",
 		},
+		{
+			table: "alert_events",
+			name:  "idx_alert_events_user_triggered_at",
+			cols:  "(user_id, triggered_at DESC, id DESC)",
+		},
+		{
+			table: "alert_events",
+			name:  "idx_alert_events_user_site_triggered_at",
+			cols:  "(user_id, site_id, triggered_at DESC, id DESC)",
+		},
+		{
+			table: "alert_deliveries",
+			name:  "idx_alert_deliveries_channel_real_latest",
+			cols:  "(user_id, channel_id, is_test, created_at DESC, id DESC)",
+		},
+		{
+			table: "alert_deliveries",
+			name:  "idx_alert_deliveries_event_user_status",
+			cols:  "(alert_event_id, user_id, status)",
+		},
+		{
+			table: "probe_logs",
+			name:  "idx_probe_logs_site_created_at",
+			cols:  "(site_id, created_at DESC, id DESC)",
+		},
+		{
+			table: "auth_sessions",
+			name:  "idx_auth_sessions_user_active",
+			cols:  "(user_id, revoked_at, expires_at DESC)",
+		},
 	}
 	for _, idx := range compositeIndexes {
 		sql := fmt.Sprintf(`

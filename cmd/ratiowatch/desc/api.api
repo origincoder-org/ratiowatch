@@ -12,6 +12,7 @@ import (
 	"follows/api.api"
 	"ratios/api.api"
 	"channels/api.api"
+	"alerts/api.api"
 	"public/api.api"
 	"admin/api.api"
 )
@@ -61,6 +62,22 @@ service ratiowatch {
 	@doc "查询当前登录用户档案与全局出站代理状态"
 	@handler GetMe
 	get /me returns (MeResp)
+
+	@doc "更新当前登录用户的昵称与通知推送语言偏好"
+	@handler UpdateMe
+	patch /me (UpdateMeReq) returns (MeResp)
+
+	@doc "修改当前登录账号密码并吊销其他设备活跃会话"
+	@handler ChangePassword
+	post /auth/change-password (ChangePasswordReq) returns (ChangePasswordResp)
+
+	@doc "查询当前账号所有活跃登录会话列表"
+	@handler ListSessions
+	get /auth/sessions returns (ListSessionsResp)
+
+	@doc "踢出当前账号指定的其他活跃登录会话"
+	@handler RevokeSession
+	delete /auth/sessions/:id (RevokeSessionReq) returns (RevokeSessionResp)
 }
 
 //////////////////////////////// 站点预览(公开) ////////////////////////////////
@@ -105,6 +122,10 @@ service ratiowatch {
 	@doc "手动立即触发单站探测并覆盖更新当日快照"
 	@handler ProbeFollow
 	post /follows/:id/probe (ProbeFollowReq) returns (ProbeFollowResp)
+
+	@doc "分页查询单站历史探测日志"
+	@handler ListFollowProbes
+	get /follows/:id/probes (ListFollowProbesReq) returns (ListFollowProbesResp)
 }
 
 //////////////////////////////// 今日倍率对比(登录态) ////////////////////////////////
@@ -149,6 +170,18 @@ service ratiowatch {
 	@doc "向报警渠道实时发送一条测试告警消息"
 	@handler TestChannel
 	post /channels/:id/test (TestChannelReq) returns (TestChannelResp)
+}
+
+//////////////////////////////// 告警历史(登录态) ////////////////////////////////
+@server (
+	prefix:     /api
+	group:      alerts
+	middleware: GzipMiddleware,AuthMiddleware
+)
+service ratiowatch {
+	@doc "分页查询当前用户的告警历史与关联投递明细"
+	@handler ListAlerts
+	get /alerts (ListAlertsReq) returns (ListAlertsResp)
 }
 
 //////////////////////////////// 公开观察池与档案(公开) ////////////////////////////////

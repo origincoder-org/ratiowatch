@@ -16,7 +16,18 @@ type (
 		alertEventsModel
 		ListBySiteAndDate(ctx context.Context, siteID, bizDate string, limit int) ([]AlertEvents, error)
 		ListRecentBySite(ctx context.Context, siteID string, limit int) ([]AlertEvents, error)
+		ListByUserPage(ctx context.Context, userID string, q AlertEventsUserQuery) ([]AlertEvents, int64, error)
 		FindLatestMissingBySiteAndGroup(ctx context.Context, siteID, groupKey string) (*AlertEvents, error)
+	}
+
+	// AlertEventsUserQuery carries tenant-scoped filter and pagination parameters for alert history
+	// (用户维度告警历史分页筛选参数)
+	AlertEventsUserQuery struct {
+		SiteID         string
+		Kind           *domain.AlertKind
+		DeliveryStatus *domain.DeliveryStatus
+		Page           int
+		PageSize       int
 	}
 
 	customAlertEventsModel struct {
@@ -57,6 +68,64 @@ func (m *customAlertEventsModel) ListRecentBySite(ctx context.Context, siteID st
 		Limit(limit).
 		Find(&rows).Error
 	return rows, err
+}
+
+// ListByUserPage returns a paginated slice of alert events owned by userID filtered by optional
+// site_id, alert kind, and matching delivery status, ordered newest first.
+// (按用户维度分页筛选告警历史事件，支持站点、告警类型与是否存在对应投递状态过滤，按触发时间倒序排列。)
+func (m *customAlertEventsModel) ListByUserPage(ctx context.Context, userID string, q AlertEventsUserQuery) ([]AlertEvents, int64, error) {
+	rows := make([]AlertEvents, 0)
+	if userID == "" {
+		return rows, 0, nil
+	}
+	page := q.Page
+	if page < 1 {
+		page = 1
+	}
+	pageSize := q.PageSize
+	if pageSize < 1 {
+		pageSize = 20
+	}
+	if pageSize > 100 {
+		pageSize = 100
+	}
+
+	base := m.conn.WithContext(ctx).Model(&AlertEvents{}).Where("alert_events.user_id = ?", userID)
+	if q.SiteID != "" {
+		base = base.Where("alert_events.site_id = ?", q.SiteID)
+	}
+	if q.Kind != nil {
+		base = base.Where("alert_events.kind = ?", *q.Kind)
+	}
+	if q.DeliveryStatus != nil {
+		base = base.Where(
+			`EXISTS (
+				SELECT 1
+				FROM alert_deliveries d
+				WHERE d.alert_event_id = alert_events.id
+					AND d.user_id = alert_events.user_id
+					AND d.deleted_at IS NULL
+					AND d.status = ?
+			)`,
+			*q.DeliveryStatus,
+		)
+	}
+
+	var total int64
+	if err := base.Count(&total).Error; err != nil {
+		return rows, 0, err
+	}
+	if total == 0 {
+		return rows, 0, nil
+	}
+
+	offset := (page - 1) * pageSize
+	err := base.
+		Order("alert_events.triggered_at DESC, alert_events.id DESC").
+		Limit(pageSize).
+		Offset(offset).
+		Find(&rows).Error
+	return rows, total, err
 }
 
 // FindLatestMissingBySiteAndGroup returns the latest group_missing event carrying rebind candidates, or (nil, nil)
