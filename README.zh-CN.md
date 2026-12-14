@@ -9,7 +9,7 @@
 [![Kubernetes](https://img.shields.io/badge/Kubernetes-Kustomize-326ce5.svg)](./deploy/k8s/README.md)
 [![Releases](https://img.shields.io/badge/Binary-Linux%20%7C%20macOS-111827.svg)](https://github.com/origincoder-org/ratiowatch/releases)
 
-> **倍率监控服务 RatioWatch**（`origincoder-org/ratiowatch`）是 MIT 开源的 AI 中转站价格追踪与公开倍率留痕工具：**无需 API Key、Cookie 或 Token**，只填中转站官网地址即可免登录查 **Sub2API / New API** 分组倍率，一键生成永久可分享查价快照（`/r/{id}`），浏览全网客观公开观察榜（`/sites`）与 30 天单站档案（`/site/{host}`）；登录后每 5 分钟对比昨日、绘制近 30 天曲线，超阈值或改名下架即时推送企微 / 钉钉 / Telegram。
+> **倍率监控服务 RatioWatch**（`origincoder-org/ratiowatch`）是 MIT 开源的 AI 中转站价格追踪与公开倍率留痕工具：**无需 API Key、Cookie 或 Token**，只填中转站官网地址即可免登录查 **Sub2API / New API** 分组倍率，一键生成永久可分享查价快照（`/r/{id}`），浏览全网客观公开观察榜（`/sites`）与 30 天单站档案（`/site/{host}`）；登录后每 5 分钟对比昨日、绘制近 30 天曲线，超阈值或改名下架即时推送企微 / 钉钉 / Telegram / 飞书 / 通用 JSON Webhook。
 >
 > **与 Veridrop 互补定位**：先用 Veridrop（提供 API Key）验证模型真伪与是否降智，再用倍率监控服务 RatioWatch（**零 API Key**）持续盯紧分组倍率涨跌与改名下架——详见 [Veridrop vs RatioWatch 客观对比](https://ratiowatch.org/compare/veridrop-vs-ratiowatch)。
 
@@ -29,7 +29,7 @@
 | **查价怕交 API Key 泄露**<br>只想盯倍率变动，不敢把账号 API Key、Cookie 或登录 Token 交给第三方工具 | 纯只读中转站公开倍率接口，**零 API Key / Token / Cookie 留存**；打开首页直接粘贴中转站网址即可免登录试测 |
 | **查完没凭证，看不出站点长期稳不稳定**<br>单靠截图难验证，也不知道某家中转站近 30 天是长期稳定还是频繁调价 | 首页试测支持勾选生成永久可分享查价快照（`/r/{id}`）与 2x 高清分享图；提供全网客观公开观察榜（`/sites`）、30 天单站透明度档案（`/site/{host}`）与脱敏月度调价观察报告（`/reports`） |
 | **模型真假与倍率透明度难兼顾**<br>验模型是否掺水需要发 Key 实测，盯价格变动则不想暴露任何凭据 | 通过 [`/compare/veridrop-vs-ratiowatch`](https://ratiowatch.org/compare/veridrop-vs-ratiowatch) 沉淀「先用 Veridrop 验真假，再用 RatioWatch 零 Key 盯倍率」的 2 步互补选站工作流 |
-| **告警要么漏报，要么 5 分钟刷屏**<br>同一轮既涨价又超限连发两条，或者超限后每 5 分钟重复轰炸 | 同轮基线涨跌与超限自动合并为 1 条结构化推送；同倍率后续轮询不重发、继续冲高补发、回落至上限内自动重置 |
+| **告警要么漏报，要么 5 分钟刷屏**<br>同一轮既涨价又超限连发两条、微小调价频繁打扰，或者超限后每 5 分钟重复轰炸 | 同轮基线涨跌与超限自动合并，支持单站同轮多事件聚合推送、静音、仅涨价、最小波动幅度门槛（超限永不压制）与中英文双语推送；同倍率不重发、冲高补发、回落自动重置 |
 | **站长改名 / 下架分组导致断链失效**<br>分组一改名就收不到提醒，历史价格走势也跟着丢了 | Sub2API 按稳定 `group_id` 绑定，改名不断链并即时推送原名/新名；New API 消失即告警并附候选分组，支持**一键改绑**无损承接 30 天历史曲线与阈值 |
 
 ---
@@ -58,7 +58,7 @@
 
 ### 4. 多渠道合并告警与改名下架推送
 
-原生支持企业微信、钉钉（HMAC-SHA256 加签）与 Telegram Bot（支持 `socks5h://` 代理），同轮合并推送不刷屏，全部凭据 AES-256-GCM 密文落库。
+原生支持企业微信、钉钉（HMAC-SHA256 加签）、Telegram Bot（支持 `socks5h://` 代理）、**飞书（Lark）**卡片加签与**通用 JSON Webhook（HMAC-SHA256 签名）** 5 类渠道，支持单站同轮聚合推送与中英文双语模板，全部凭据 AES-256-GCM 密文落库。
 
 ![企微、钉钉、Telegram 分段合并告警与改名下架结构化通知](assets/preview-alert.png)
 
@@ -81,7 +81,10 @@
 - **公私数据严格隔离**：用户登录控制台维护的私域监控站（`monitored_sites`）**永不自动同步或泄露**到公开观察池；公开池使用独立的 6 小时低频巡检调度器，与私域 5 分钟巡检彻底解耦。
 - **30 天波动曲线与单分组上限阈值**：列表行内嵌入迷你趋势图，展开查看 7–90 天（默认 30 天）真实采集曲线与水平阈值参考虚线；单分组严格超过心理上限即高亮并触发同轮合并防刷告警。
 - **改名续链与下架一键改绑**：Sub2API 依稳定 `group_id` 跟踪，改名不断链并推送原名/新名；全协议支持已关注分组消失单次告警与候选提示，New API 支持控制台一键改绑无损承接历史曲线与原上限。
-- **多渠道加密推送与国内出站代理**：原生支持企业微信、钉钉（可选 `HMAC-SHA256` 加签）与 Telegram Bot，全部凭据经 AES-256-GCM 密文落库；管理员可配置 `http://` / `https://` / `socks5://` / `socks5h://` 出站代理，单站支持「跟随全局 / 走代理 / 直连」切换。
+- **5 类渠道加密推送与双语模板**：原生支持企业微信、钉钉（可选 `HMAC-SHA256` 加签）、Telegram Bot、**飞书（Lark）**卡片（可选加签）与**通用 JSON Webhook**（`HMAC-SHA256` `X-RatioWatch-Signature` 签名，严格禁重定向与 SSRF 拨号拦截）；全部凭据经 AES-256-GCM 密文落库，展示最近测试与真实投递健康态，支持按用户偏好发送中文或英文告警；管理员可配置 `http://` / `https://` / `socks5://` / `socks5h://` 出站代理（Telegram 默认走代理，企微/钉钉/飞书/Webhook 默认直连），单站支持「跟随全局 / 走代理 / 直连」切换。
+- **站点备注、降噪策略与同轮聚合**：支持单站备注名（列表、搜索、告警历史与推送正文同步显示）、静音开关（告警事件照常落库可回看，外发记为 `skipped`）、仅涨价通知、最小波动幅度门槛（整数万分比，绝不压制超上限/改名/下架/站错告警）与单站同轮多事件聚合为 1 条汇总推送。
+- **告警历史、探测日志与工作台提效**：内置只读分页的告警历史（含各渠道投递状态与失败摘要）与单站探测日志查询；支持点击 6 张 KPI 卡片联动筛选（含超上限 / 缺失下架 / 异常站）、后端多列排序、全局刷新与全局视图行内快捷操作，添加/编辑分组弹窗支持实时搜索、全选/清空与批量设上限。
+- **账号自助与活跃会话管理**：支持自助修改昵称与通知语言（中/英文）、修改密码（带频控保护，改密后立即吊销其他设备活跃会话并保持当前会话在线）以及查看/踢出其他设备活跃会话。
 - **免 SMTP 多用户隔离**：邮箱密码直接注册，Argon2id 密码哈希与落库会话管理；支持通过启动项 `Admin` / `RATIOWATCH_ADMIN_*` 预置默认管理员（留空时沿用空库首个注册账号自动成为管理员），多用户站点、阈值与报警渠道严格隔离。
 
 ---
@@ -156,7 +159,7 @@ curl -fsS --noproxy '*' http://127.0.0.1:8800/api/health
 | 文档 | 适用对象 | 核心内容 |
 | --- | --- | --- |
 | [English README (`README.md`)](./README.md) | 英文开发者 | 完整英文项目介绍、公开档案体系、架构与快速启动 |
-| [使用指南 (`USAGE.md`)](./USAGE.md) | 终端用户 / 管理员 | 免 Key 试测与 `/r/{id}` 快照、公开观察榜 `/sites` 与单站档案 `/site/{host}`、异议申诉、管理员后台 `/app/admin`、多渠道告警、改名改绑与 FAQ |
+| [使用指南 (`USAGE.md`)](./USAGE.md) | 终端用户 / 管理员 | 免 Key 试测与 `/r/{id}` 快照、公开观察榜 `/sites` 与单站档案 `/site/{host}`、异议申诉、5 类渠道告警（含飞书与通用 Webhook）、告警历史与探测日志、降噪策略、账号与会话管理、管理员后台 `/app/admin` 与 FAQ |
 | [部署手册 (`DEPLOYMENT.md`)](./DEPLOYMENT.md) | 运维 / 自托管部署者 | Docker Compose / Kubernetes / 预编译可执行文件（含 systemd）/ 本地源码部署、全量环境变量、国内出站代理（`socks5h://`）、密钥环轮换、Nginx/Caddy HTTPS 反代、备份恢复与排错 |
 | [K8s 清单指南 (`deploy/k8s/README.md`)](./deploy/k8s/README.md) | Kubernetes 集群管理员 | 原生 Kustomize 清单（`kubectl apply -k deploy/k8s`）、托管 RDS/Redis 对接、Ingress、出站代理与多副本扩容说明 |
 | [开源协议 (`LICENSE`)](./LICENSE) | 所有人 | MIT License 全文 |

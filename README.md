@@ -9,7 +9,7 @@ English | [简体中文](./README.zh-CN.md)
 [![Kubernetes](https://img.shields.io/badge/Kubernetes-Kustomize-326ce5.svg)](./deploy/k8s/README.md)
 [![Releases](https://img.shields.io/badge/Binary-Linux%20%7C%20macOS-111827.svg)](https://github.com/origincoder-org/ratiowatch/releases)
 
-> **RatioWatch** (`origincoder-org/ratiowatch`) is an MIT open-source, **keyless** AI API relay group multiplier monitor and public price-transparency archive for **Sub2API** and **New API**. Paste any relay URL to inspect public group multipliers with **zero API keys, cookies, or login**, generate shareable permanent price snapshots (`/en/r/{id}`), browse verifiable 30-day public site archives (`/en/sites`), or track 5-minute daily diffs and threshold alerts via WeCom, DingTalk, or Telegram.
+> **RatioWatch** (`origincoder-org/ratiowatch`) is an MIT open-source, **keyless** AI API relay group multiplier monitor and public price-transparency archive for **Sub2API** and **New API**. Paste any relay URL to inspect public group multipliers with **zero API keys, cookies, or login**, generate shareable permanent price snapshots (`/en/r/{id}`), browse verifiable 30-day public site archives (`/en/sites`), or track 5-minute daily diffs and threshold alerts via WeCom, DingTalk, Telegram, Feishu (Lark), or generic HMAC-SHA256 JSON Webhook.
 >
 > **Complementary with Veridrop**: Verify model authenticity and quality with Veridrop (using an API key), and monitor multiplier transparency, silent hikes, and group renames **keyless** with RatioWatch — see [Veridrop vs RatioWatch](https://ratiowatch.org/en/compare/veridrop-vs-ratiowatch).
 
@@ -29,7 +29,7 @@ AI API relays built on **Sub2API** or **New API** can adjust group multipliers, 
 | **Fear of leaking API keys to third-party tools**<br>You only want pricing transparency, not to hand over API keys, cookies, or session tokens | Strictly read-only against public relay endpoints (**zero API keys, tokens, or cookies collected or stored**); paste any relay URL on the homepage for an instant keyless check |
 | **No shareable proof or long-term public price history**<br>One-off screenshots are easy to dispute and give no visibility into whether a relay hikes prices repeatedly | Opt-in permanent keyless snapshots (`/en/r/{id}`) with pure-Go `1200×630` OG cards and 2x PNG export, plus verifiable public directory (`/en/sites`), 30-day site transparency archives (`/en/site/{host}`), and anonymized monthly reports (`/en/reports`) |
 | **Unclear division between model authenticity and pricing transparency**<br>Checking whether models are genuine vs. tracking whether group multipliers quietly change require different trust models | Clear two-step workflow documented at [`/en/compare/veridrop-vs-ratiowatch`](https://ratiowatch.org/en/compare/veridrop-vs-ratiowatch): test model authenticity with Veridrop, then monitor multiplier stability keyless with RatioWatch |
-| **Alert fatigue or missed alerts**<br>Separate alerts for daily diff and cap breach, or repeated notifications every 5 minutes | Merges same-round diff and threshold breaches into 1 structured alert; deduplicates unchanged values, re-alerts on further increases, and auto-resets once ratios fall back within cap |
+| **Alert fatigue or missed alerts**<br>Separate alerts for daily diff and cap breach, noisy micro-adjustments, or repeated notifications every 5 minutes | Merges same-round diff and cap breaches, aggregates multi-group events per site into 1 structured bilingual (`zh`/`en`) push, and offers per-site mute, increase-only, and integer minimum-delta filters (never suppressing cap breaches) |
 | **Group renames or removals break monitoring history**<br>Renaming a group silently breaks alerts and drops 30-day price curves | Sub2API tracks groups by stable `group_id` (seamless rename alerts showing old/new names); New API alerts on missing groups with candidate suggestions and **one-click rebind** preserving 30-day curves and caps |
 
 ---
@@ -56,9 +56,9 @@ Retains authentic daily snapshots (never fabricating pre-onboarding `0×` data p
 
 ![RatioWatch 30-Day Step Chart with Threshold Reference Line](assets/preview-trend.png)
 
-### 4. Structured Multi-Channel Alerts (WeCom / DingTalk / Telegram)
+### 4. Structured Multi-Channel Alerts (WeCom / DingTalk / Telegram / Feishu / Webhook)
 
-Native WeCom Webhook, DingTalk (optional `HMAC-SHA256` signing), and Telegram Bot (with `socks5h://` proxy support). Same-round diff, threshold breach, rename, and removal alerts are cleanly merged, with all credentials encrypted at rest using AES-256-GCM.
+Native WeCom Webhook, DingTalk (optional `HMAC-SHA256` signing), Telegram Bot (with `socks5h://` proxy support), **Feishu (Lark)** interactive cards (optional signing), and **generic JSON Webhook** (`HMAC-SHA256` signature + strict SSRF protection). Supports same-round per-site alert aggregation, bilingual (`zh`/`en`) templates, delivery health tracking, and AES-256-GCM encryption at rest.
 
 ![RatioWatch Structured Multi-Channel Alerts](assets/preview-alert.png)
 
@@ -80,8 +80,11 @@ Native WeCom Webhook, DingTalk (optional `HMAC-SHA256` signing), and Telegram Bo
 - **Dual-Protocol Auto-Detection**: Native parsers for Sub2API (default `/api/v1/model-plaza`) and New API (default `/api/pricing`), with optional custom relative paths.
 - **Exact `int64` Precision**: All multipliers (`1.00× = 1,000,000` micro-ratios) and deltas (`+1.00% = +100` bps) use integer arithmetic—zero floating-point drift.
 - **Strict Public/Private Isolation**: Private user sites in `/app` (`monitored_sites`) are **never** leaked or synced into the public observation pool; the public pool runs on its own isolated 6-hour low-frequency scheduler.
-- **Encrypted Multi-Channel Delivery**: WeCom, DingTalk (`HMAC-SHA256` signing), and Telegram Bot with AES-256-GCM keyring encryption at rest and masked summaries in APIs/UI.
-- **Outbound Proxy & Per-Site Override**: Admin-configured `http://` / `https://` / `socks5://` / `socks5h://` outbound proxy (defaults: probe + Telegram via proxy, WeCom/DingTalk direct), with per-site `auto` / `proxy` / `direct` selection.
+- **5-Channel Encrypted Delivery & Bilingual Push**: Native WeCom, DingTalk (`HMAC-SHA256` signing), Telegram Bot, **Feishu (Lark)** interactive cards (optional signing), and **generic JSON Webhook** (`HMAC-SHA256` `X-RatioWatch-Signature` with strict SSRF dialer & no redirects). All credentials are encrypted at rest with AES-256-GCM, masked in APIs/UI, tracked with test & latest real delivery health status, and rendered in Chinese or English per user preference.
+- **Site Remarks, Noise Reduction & Same-Round Aggregation**: Optional per-site remarks (searchable and shown in alerts), mute toggle (events stay logged in history while deliveries record `skipped`), increase-only mode, integer minimum-delta threshold (`min_delta_bps`—never suppressing cap breaches, renames, removals, or site errors), and per-site same-round aggregation into 1 structured summary message.
+- **Alert History, Probe Logs & Workbench Productivity**: Read-only paginated alert history with per-channel delivery breakdowns and per-site probe logs; interactive KPI cards (including cap-exceeded, missing, and error sites), server-side multi-column sorting, global-view inline quick actions, and dialog group search, bulk select, and batch cap editing.
+- **Self-Service Account & Session Control**: Update nickname and preferred notification language (`zh`/`en`), change password (rate-limited, revoking all other active sessions immediately while keeping the current session signed in), and inspect or revoke active device sessions.
+- **Outbound Proxy & Per-Site Override**: Admin-configured `http://` / `https://` / `socks5://` / `socks5h://` outbound proxy (defaults: probe + Telegram via proxy; WeCom/DingTalk/Feishu/Webhook direct), with per-site `auto` / `proxy` / `direct` selection.
 - **SMTP-Free Multi-User Isolation & Optional Turnstile**: Email + password registration with Argon2id hashing, DB-backed sessions, and optional fail-closed Cloudflare Turnstile human verification on login/register (zero external scripts loaded when unset); supports optional startup default admin bootstrap via `Admin` / `RATIOWATCH_ADMIN_*` (or falls back to the first registered user automatically becoming admin when unset), and all user sites, thresholds, and alert channels are strictly tenant-isolated.
 
 ---
@@ -154,7 +157,7 @@ curl -fsS --noproxy '*' http://127.0.0.1:8800/api/health
 | Document | Audience | Summary |
 | --- | --- | --- |
 | [简体中文说明 (`README.zh-CN.md`)](./README.zh-CN.md) | Chinese Readers | Full Chinese overview, screenshots, public archives, and quick start |
-| [Usage Guide (`USAGE.md`)](./USAGE.md) | End Users & Admins | Keyless check & `/r/{id}` snapshots, `/sites` & `/site/{host}` archives, appeals, `/app/admin` console, private alerts, and FAQ (Chinese) |
+| [Usage Guide (`USAGE.md`)](./USAGE.md) | End Users & Admins | Keyless check & `/r/{id}` snapshots, `/sites` & `/site/{host}` archives, appeals, 5 alert channels (WeCom/DingTalk/Telegram/Feishu/Webhook), alert history & probe logs, noise-reduction policies, account/session management, `/app/admin` console, and FAQ (Chinese) |
 | [Deployment Guide (`DEPLOYMENT.md`)](./DEPLOYMENT.md) | Operators & Self-Hosters | Docker Compose, Kubernetes, pre-built binaries (`systemd`), source builds, env vars, `socks5h://` proxy, HTTPS, and backup/restore (Chinese) |
 | [Kubernetes Manifests (`deploy/k8s/README.md`)](./deploy/k8s/README.md) | Cluster Operators | Native Kustomize manifests, external RDS/Redis, Ingress, and multi-replica scaling |
 | [License (`LICENSE`)](./LICENSE) | Everyone | MIT License |
