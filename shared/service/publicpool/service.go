@@ -16,6 +16,7 @@ import (
 	"github.com/origincoder-org/ratiowatch/shared/domain"
 	"github.com/origincoder-org/ratiowatch/shared/models"
 	"github.com/origincoder-org/ratiowatch/shared/service/probe"
+	"github.com/origincoder-org/ratiowatch/shared/service/turnstile"
 	"github.com/redis/go-redis/v9"
 	"github.com/zeromicro/go-zero/core/logx"
 	"gorm.io/gorm"
@@ -61,6 +62,7 @@ type Deps struct {
 	Rdb       redis.UniversalClient
 	Settings  *models.Store
 	Probe     *probe.Service
+	Turnstile *turnstile.Service
 	Now       func() time.Time
 	KeyPrefix string // Optional Redis key prefix; defaults to "rw:" (可选 Redis 键前缀，默认 "rw:")
 }
@@ -72,6 +74,7 @@ type Service struct {
 	rdb       redis.UniversalClient
 	settings  *models.Store
 	probe     *probe.Service
+	turnstile *turnstile.Service
 	now       func() time.Time
 	keyPrefix string
 	rlSeq     atomic.Uint64
@@ -97,6 +100,7 @@ func New(deps Deps) *Service {
 		rdb:       deps.Rdb,
 		settings:  deps.Settings,
 		probe:     deps.Probe,
+		turnstile: deps.Turnstile,
 		now:       nowFn,
 		keyPrefix: prefix,
 	}
@@ -198,6 +202,19 @@ func (s *Service) CheckPublishAllowed(ctx context.Context, clientIP string) erro
 func (s *Service) checkAppealRateLimit(ctx context.Context, clientIP string) error {
 	key := s.appealRateLimitKey(clientIP)
 	return s.checkSlidingWindow(ctx, key, appealRateWindow, appealRateLimitPerHour, "public appeal rate limit")
+}
+
+// verifyAppealTurnstile enforces Cloudflare Turnstile on public appeals when enabled in settings (fail-closed).
+// (当系统设置启用 Turnstile 时对公开申诉强制校验人机验证令牌，配置异常或缺少验签依赖一律走拒绝侧。)
+func (s *Service) verifyAppealTurnstile(ctx context.Context, token, clientIP string) error {
+	if s.turnstile != nil {
+		return s.turnstile.Verify(ctx, token, clientIP, "appeal")
+	}
+	if s.settings != nil && s.settings.Now().Turnstile().Enabled {
+		logx.WithContext(ctx).Errorf("publicpool appeal turnstile enabled but verifier dependency is nil")
+		return bizerr.CaptchaFailed
+	}
+	return nil
 }
 
 // appealRateLimitKey builds the Redis sliding-window key using HMAC-SHA256 (or SHA-256 fallback)

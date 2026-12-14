@@ -310,6 +310,11 @@ func (s *Service) SubmitAppeal(ctx context.Context, in SubmitAppealInput) (*Publ
 	if utf8.RuneCountInString(contact) > maxAppealContactRunes {
 		return nil, fmt.Errorf("%w: appeal contact exceeds limit", bizerr.InvalidFieldTooLong("contact", "255"))
 	}
+	// Verify Turnstile strictly outside the DB transaction after rate limit and field validation
+	// (在限频与参数校验之后、数据库事务之前完成 Turnstile 人机验证)
+	if err := s.verifyAppealTurnstile(ctx, in.TurnstileToken, in.ClientIP); err != nil {
+		return nil, err
+	}
 
 	row := &models.PublicAppeals{
 		Host:       normHost,

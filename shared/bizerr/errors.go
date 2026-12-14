@@ -43,6 +43,10 @@ var (
 	RegisterDisabled = newErr(RCRegisterDisabled, "forbidden.register_disabled")
 	// PublicFeatureDisabled: public archive and snapshot features are disabled (公开观察池与档案功能已关闭)
 	PublicFeatureDisabled = newErr(RCPublicFeatureDisabled, "forbidden.public_feature_disabled")
+	// SiteQuotaExceeded: the account reached the followed sites quota limit (单账号关注站点数量达到上限)
+	SiteQuotaExceeded = newErr(RCSiteQuotaExceeded, "forbidden.site_quota_exceeded")
+	// ChannelQuotaExceeded: the account reached the alert channels quota limit (单账号报警渠道数量达到上限)
+	ChannelQuotaExceeded = newErr(RCChannelQuotaExceeded, "forbidden.channel_quota_exceeded")
 
 	// NotFound: the resource does not exist or is not visible to the caller (资源不存在或对调用方不可见)
 	NotFound = newErr(RCNotFound, "notfound.default")
@@ -80,6 +84,8 @@ var (
 	TooManyRequests = newErr(RCTooManyRequests, "too_many_requests.default")
 	// PublicRecheckCooldown: the public site recheck is within its cooldown window (该站点复测冷却中)
 	PublicRecheckCooldown = newErr(RCPublicRecheckCooldown, "too_many_requests.public_recheck_cooldown")
+	// SiteProbeCooldown: manual probe for the same site is within its cooldown window (该站点手动探测冷却中)
+	SiteProbeCooldown = newErr(RCSiteProbeCooldown, "too_many_requests.site_probe_cooldown")
 
 	// Internal: an internal error; details stay in the log (内部错误，细节只进日志)
 	Internal = newErr(RCInternal, "internal.default")

@@ -257,6 +257,7 @@ const (
 	AlertKindGroupMissing      AlertKind = 20 // Followed group disappeared upstream across protocols (已关注分组从上游下架或消失)
 	AlertKindThresholdExceeded AlertKind = 30 // Followed group ratio exceeded upper threshold (关注分组倍率超过设定上限)
 	AlertKindGroupRenamed      AlertKind = 40 // Followed sub2api group was renamed upstream (站长修改已关注分组名称)
+	AlertKindSiteError         AlertKind = 50 // Site entered error status after consecutive probe failures (站点连续探测失败进入异常状态)
 )
 
 // Valid reports whether the alert kind is recognized (判断告警类型是否有效)
@@ -264,7 +265,8 @@ func (k AlertKind) Valid() bool {
 	return k == AlertKindRatioChanged ||
 		k == AlertKindGroupMissing ||
 		k == AlertKindThresholdExceeded ||
-		k == AlertKindGroupRenamed
+		k == AlertKindGroupRenamed ||
+		k == AlertKindSiteError
 }
 
 // String returns the stable API name (返回对外稳定告警类型名)
@@ -278,6 +280,8 @@ func (k AlertKind) String() string {
 		return "threshold_exceeded"
 	case AlertKindGroupRenamed:
 		return "group_renamed"
+	case AlertKindSiteError:
+		return "site_error"
 	default:
 		return "unknown"
 	}
@@ -294,6 +298,8 @@ func ParseAlertKind(s string) (AlertKind, bool) {
 		return AlertKindThresholdExceeded, true
 	case AlertKindGroupRenamed.String():
 		return AlertKindGroupRenamed, true
+	case AlertKindSiteError.String():
+		return AlertKindSiteError, true
 	default:
 		return 0, false
 	}

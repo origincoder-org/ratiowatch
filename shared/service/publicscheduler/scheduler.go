@@ -17,12 +17,13 @@ import (
 )
 
 const (
-	defaultTickInterval   = time.Minute
-	defaultStaggerDelay   = 500 * time.Millisecond
-	defaultPublicInterval = 6 * time.Hour
-	defaultProbeTimeout   = 15 * time.Second
-	probeBufferTimeout    = 10 * time.Second
-	unlockTimeout         = 3 * time.Second
+	defaultTickInterval             = time.Minute
+	defaultStaggerDelay             = 500 * time.Millisecond
+	defaultPublicInterval           = 6 * time.Hour
+	defaultUnreachableRetryInterval = 24 * time.Hour
+	defaultProbeTimeout             = 15 * time.Second
+	probeBufferTimeout              = 10 * time.Second
+	unlockTimeout                   = 3 * time.Second
 )
 
 // PassSummary reports aggregate counts of one public scheduler pass (公开池单轮低频巡检汇总计数)
@@ -35,25 +36,27 @@ type PassSummary struct {
 
 // Deps holds explicit dependencies for the public pool scheduler (公开池调度器的显式依赖)
 type Deps struct {
-	DB           *gorm.DB
-	Rdb          redis.UniversalClient
-	Settings     *models.Store
-	PublicPool   *publicpool.Service
-	TickInterval time.Duration
-	StaggerDelay time.Duration
-	Now          func() time.Time
+	DB                       *gorm.DB
+	Rdb                      redis.UniversalClient
+	Settings                 *models.Store
+	PublicPool               *publicpool.Service
+	TickInterval             time.Duration
+	StaggerDelay             time.Duration
+	UnreachableRetryInterval time.Duration // Optional retry interval for unreachable sites; defaults to 24h (失联站低频复检周期，默认 24 小时)
+	Now                      func() time.Time
 }
 
-// Service runs independent low-frequency probing across active public_sites with per-site Redis locks
-// (公开观察池独立低频巡检调度服务，按公开站 ID 加分布式锁错峰探测)
+// Service runs independent low-frequency probing across active and unreachable public_sites with per-site Redis locks
+// (公开观察池独立低频巡检调度服务，按公开站 ID 加分布式锁错峰探测，并支持失联站 24 小时低频自愈复检)
 type Service struct {
-	db           *gorm.DB
-	rdb          redis.UniversalClient
-	settings     *models.Store
-	publicPool   *publicpool.Service
-	tickInterval time.Duration
-	staggerDelay time.Duration
-	now          func() time.Time
+	db                       *gorm.DB
+	rdb                      redis.UniversalClient
+	settings                 *models.Store
+	publicPool               *publicpool.Service
+	tickInterval             time.Duration
+	staggerDelay             time.Duration
+	unreachableRetryInterval time.Duration
+	now                      func() time.Time
 
 	ctx      context.Context
 	cancel   context.CancelFunc
@@ -75,22 +78,27 @@ func New(deps Deps) *Service {
 	} else if stagger == 0 {
 		stagger = defaultStaggerDelay
 	}
+	unreachableInterval := deps.UnreachableRetryInterval
+	if unreachableInterval <= 0 {
+		unreachableInterval = defaultUnreachableRetryInterval
+	}
 	nowFn := deps.Now
 	if nowFn == nil {
 		nowFn = time.Now
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Service{
-		db:           deps.DB,
-		rdb:          deps.Rdb,
-		settings:     deps.Settings,
-		publicPool:   deps.PublicPool,
-		tickInterval: tick,
-		staggerDelay: stagger,
-		now:          nowFn,
-		ctx:          ctx,
-		cancel:       cancel,
-		done:         make(chan struct{}),
+		db:                       deps.DB,
+		rdb:                      deps.Rdb,
+		settings:                 deps.Settings,
+		publicPool:               deps.PublicPool,
+		tickInterval:             tick,
+		staggerDelay:             stagger,
+		unreachableRetryInterval: unreachableInterval,
+		now:                      nowFn,
+		ctx:                      ctx,
+		cancel:                   cancel,
+		done:                     make(chan struct{}),
 	}
 }
 
@@ -162,8 +170,9 @@ func (s *Service) ensureFeatured(ctx context.Context) {
 	}
 }
 
-// RunOnce executes one scheduling pass over public_sites.status = 10 using independent rw:public:probe:<id> locks
-// (执行单轮公开观察池巡检，仅扫描 status=10 的到期公开站，使用独立分布式锁，每轮输出一条汇总日志)
+// RunOnce executes one scheduling pass over active (6h) and unreachable (24h recovery) public_sites
+// using independent rw:public:probe:<id> locks.
+// (执行单轮公开观察池巡检，扫描到期活跃站及超过 24 小时未探测的失联站进行自愈复检，使用独立分布式锁。)
 func (s *Service) RunOnce(ctx context.Context) PassSummary {
 	var summary PassSummary
 	if s.db == nil || s.publicPool == nil {
@@ -197,16 +206,16 @@ func (s *Service) RunOnce(ctx context.Context) PassSummary {
 		s.ensureFeatured(passCtx)
 	}
 
-	sites, err := models.NewPublicSitesModel(s.db).ListActiveForScheduler(passCtx)
+	sites, err := models.NewPublicSitesModel(s.db).ListForScheduler(passCtx)
 	if err != nil {
-		logx.WithContext(passCtx).Errorf("public schedule list active sites: %v", err)
+		logx.WithContext(passCtx).Errorf("public schedule list sites: %v", err)
 		return summary
 	}
 
 	now := s.now()
 	due := make([]models.PublicSites, 0, len(sites))
 	for _, st := range sites {
-		if st.Status == domain.PublicSiteStatusActive && isPublicSiteDue(st, now, probeInterval) {
+		if isPublicSiteEligible(st, now, probeInterval, s.unreachableRetryInterval) {
 			due = append(due, st)
 		}
 	}
@@ -287,6 +296,21 @@ func (s *Service) probeOne(ctx context.Context, site models.PublicSites, timeout
 // (返回公开观察池巡检专用的分布式锁键 rw:public:probe:<id>)
 func LockKey(siteID string) string {
 	return publicpool.PublicProbeLockKey(siteID)
+}
+
+func isPublicSiteEligible(site models.PublicSites, now time.Time, activeInterval, unreachableInterval time.Duration) bool {
+	switch site.Status {
+	case domain.PublicSiteStatusActive:
+		return isPublicSiteDue(site, now, activeInterval)
+	case domain.PublicSiteStatusUnreachable:
+		if unreachableInterval <= 0 {
+			unreachableInterval = defaultUnreachableRetryInterval
+		}
+		return isPublicSiteDue(site, now, unreachableInterval)
+	default:
+		// Blocked and unrecognized statuses fail closed (已屏蔽及未知脏状态一律不入巡检)
+		return false
+	}
 }
 
 func isPublicSiteDue(site models.PublicSites, now time.Time, interval time.Duration) bool {

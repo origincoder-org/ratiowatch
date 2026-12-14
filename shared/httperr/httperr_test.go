@@ -12,11 +12,13 @@ import (
 
 func TestErrHTTPStatusMappings(t *testing.T) {
 	cases := []struct {
-		name       string
-		err        error
-		wantStatus int
-		wantCode   string
-		wantRef    int64
+		name           string
+		err            error
+		wantStatus     int
+		wantCode       string
+		wantRef        int64
+		wantRetryAfter int64
+		wantHeader     string
 	}{
 		{
 			name:       "blocked public site returns 410 Gone",
@@ -26,11 +28,22 @@ func TestErrHTTPStatusMappings(t *testing.T) {
 			wantRef:    bizerr.RCPublicSiteBlocked,
 		},
 		{
-			name:       "recheck cooldown returns 429 Too Many Requests",
-			err:        bizerr.PublicRecheckCooldownAfter(45),
-			wantStatus: http.StatusTooManyRequests,
-			wantCode:   httperr.ETooManyRequests,
-			wantRef:    bizerr.RCPublicRecheckCooldown,
+			name:           "recheck cooldown returns 429 Too Many Requests with retry_after_seconds",
+			err:            bizerr.PublicRecheckCooldownAfter(45),
+			wantStatus:     http.StatusTooManyRequests,
+			wantCode:       httperr.ETooManyRequests,
+			wantRef:        bizerr.RCPublicRecheckCooldown,
+			wantRetryAfter: 45,
+			wantHeader:     "45",
+		},
+		{
+			name:           "site probe cooldown returns 429 Too Many Requests with retry_after_seconds",
+			err:            bizerr.SiteProbeCooldownAfter(15),
+			wantStatus:     http.StatusTooManyRequests,
+			wantCode:       httperr.ETooManyRequests,
+			wantRef:        bizerr.RCSiteProbeCooldown,
+			wantRetryAfter: 15,
+			wantHeader:     "15",
 		},
 		{
 			name:       "forbidden returns 403 Forbidden",
@@ -50,10 +63,14 @@ func TestErrHTTPStatusMappings(t *testing.T) {
 			if rec.Code != tc.wantStatus {
 				t.Fatalf("HTTP status = %d, want %d", rec.Code, tc.wantStatus)
 			}
+			if gotHeader := rec.Header().Get("Retry-After"); gotHeader != tc.wantHeader {
+				t.Fatalf("Retry-After header = %q, want %q", gotHeader, tc.wantHeader)
+			}
 			var body struct {
-				Code    string `json:"code"`
-				Message string `json:"message"`
-				RefCode int64  `json:"ref_code"`
+				Code              string `json:"code"`
+				Message           string `json:"message"`
+				RefCode           int64  `json:"ref_code"`
+				RetryAfterSeconds int64  `json:"retry_after_seconds"`
 			}
 			if err := sonic.ConfigStd.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 				t.Fatalf("unmarshal response: %v", err)
@@ -63,6 +80,9 @@ func TestErrHTTPStatusMappings(t *testing.T) {
 			}
 			if body.RefCode != tc.wantRef {
 				t.Fatalf("body.ref_code = %d, want %d", body.RefCode, tc.wantRef)
+			}
+			if body.RetryAfterSeconds != tc.wantRetryAfter {
+				t.Fatalf("body.retry_after_seconds = %d, want %d", body.RetryAfterSeconds, tc.wantRetryAfter)
 			}
 			if body.Message == "" {
 				t.Fatalf("body.message should not be empty")

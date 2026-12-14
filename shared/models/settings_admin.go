@@ -92,8 +92,12 @@ func defaultValueForSetting(id string) string {
 		return fmt.Sprintf("%d", defaultProbeTimeoutSecs)
 	case GroupProbe + ".max_fail_streak":
 		return fmt.Sprintf("%d", defaultProbeMaxFails)
+	case GroupProbe + ".max_sites_per_user":
+		return fmt.Sprintf("%d", defaultProbeMaxSitesPerUser)
 	case GroupNotify + ".enabled":
 		return "true"
+	case GroupNotify + ".max_channels_per_user":
+		return fmt.Sprintf("%d", defaultNotifyMaxChannelsPerUser)
 	case GroupProxy + ".enabled":
 		return "false"
 	case GroupProxy + ".for_probe", GroupProxy + ".for_telegram":

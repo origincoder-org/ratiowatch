@@ -86,11 +86,13 @@ func TestSnapshotDefaultsAndLegacySessionTTL(t *testing.T) {
 		t.Fatalf("unexpected default Turnstile: %+v", tsCfg)
 	}
 	probeCfg := def.Probe()
-	if !probeCfg.Enabled || probeCfg.Interval != 300*time.Second || probeCfg.Timeout != 15*time.Second || probeCfg.MaxFailStreak != 3 {
+	if !probeCfg.Enabled || probeCfg.Interval != 300*time.Second || probeCfg.Timeout != 15*time.Second ||
+		probeCfg.MaxFailStreak != 3 || probeCfg.MaxSitesPerUser != 50 {
 		t.Fatalf("unexpected default Probe: %+v", probeCfg)
 	}
-	if !def.Notify().Enabled {
-		t.Fatalf("expected Notify default enabled")
+	notifyCfg := def.Notify()
+	if !notifyCfg.Enabled || notifyCfg.MaxChannelsPerUser != 20 {
+		t.Fatalf("unexpected default Notify: %+v", notifyCfg)
 	}
 	proxyCfg := def.Proxy()
 	if proxyCfg.Enabled || proxyCfg.Configured() || !proxyCfg.ForProbe || !proxyCfg.ForTelegram || proxyCfg.ForAllNotify {
@@ -666,4 +668,76 @@ func TestPublicFeaturedSiteURLSettings(t *testing.T) {
 			t.Fatalf("cleared admin view Value = %q, want empty", v.Value)
 		}
 	})
+}
+
+func TestPerUserQuotaSettings(t *testing.T) {
+	cases := []struct {
+		name         string
+		values       map[string]string
+		corrupt      map[string]bool
+		wantSites    int
+		wantChannels int
+	}{
+		{
+			name:         "unset falls back to defaults",
+			values:       map[string]string{},
+			wantSites:    50,
+			wantChannels: 20,
+		},
+		{
+			name: "explicit zero means unlimited",
+			values: map[string]string{
+				"probe.max_sites_per_user":     "0",
+				"notify.max_channels_per_user": "0",
+			},
+			wantSites:    0,
+			wantChannels: 0,
+		},
+		{
+			name: "custom values within range",
+			values: map[string]string{
+				"probe.max_sites_per_user":     "120",
+				"notify.max_channels_per_user": "35",
+			},
+			wantSites:    120,
+			wantChannels: 35,
+		},
+		{
+			name: "negative or above max fails closed to defaults",
+			values: map[string]string{
+				"probe.max_sites_per_user":     "-1",
+				"notify.max_channels_per_user": "999",
+			},
+			wantSites:    50,
+			wantChannels: 20,
+		},
+		{
+			name: "corrupt row fails closed to defaults",
+			values: map[string]string{
+				"probe.max_sites_per_user":     "0",
+				"notify.max_channels_per_user": "0",
+			},
+			corrupt: map[string]bool{
+				"probe.max_sites_per_user":     true,
+				"notify.max_channels_per_user": true,
+			},
+			wantSites:    50,
+			wantChannels: 20,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			snap := &Snapshot{
+				values:  tc.values,
+				corrupt: tc.corrupt,
+			}
+			if got := snap.Probe().MaxSitesPerUser; got != tc.wantSites {
+				t.Fatalf("MaxSitesPerUser = %d, want %d", got, tc.wantSites)
+			}
+			if got := snap.Notify().MaxChannelsPerUser; got != tc.wantChannels {
+				t.Fatalf("MaxChannelsPerUser = %d, want %d", got, tc.wantChannels)
+			}
+		})
+	}
 }

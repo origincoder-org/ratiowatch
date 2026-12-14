@@ -33,11 +33,12 @@ func (l *SubmitPublicAppealLogic) SubmitPublicAppeal(req *types.SubmitPublicAppe
 		clientIP = info.IP.String()
 	}
 	out, err := l.svcCtx.PublicPool.SubmitAppeal(l.ctx, publicpool.SubmitAppealInput{
-		Host:       req.Host,
-		AppealType: req.AppealType,
-		Reason:     req.Reason,
-		Contact:    req.Contact,
-		ClientIP:   clientIP,
+		Host:           req.Host,
+		AppealType:     req.AppealType,
+		Reason:         req.Reason,
+		Contact:        req.Contact,
+		TurnstileToken: req.TurnstileToken,
+		ClientIP:       clientIP,
 	})
 	if err != nil {
 		return nil, apperr.Client(l.Logger, err, "submit public appeal host=%s type=%s", req.Host, req.AppealType)

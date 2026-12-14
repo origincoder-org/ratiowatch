@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/bytedance/sonic"
 	"github.com/origincoder-org/ratiowatch/shared/bizerr"
@@ -18,9 +19,18 @@ import (
 	"gorm.io/gorm"
 )
 
+const siteErrorEventGroupKey = "__site__"
+
 type pendingAlert struct {
 	event      models.AlertEvents
 	candidates []notifier.CandidateSummary
+}
+
+// shouldEmitSiteErrorAlert returns true only on the first transition into SiteStatusError so
+// repeated failures while already in error stay silent until the site recovers to active.
+// (仅在站点由非异常态首次切入采集异常态时返回 true，持续失败期间去重不刷屏，待恢复正常后再失败才重新触发。)
+func shouldEmitSiteErrorAlert(prevStatus, nextStatus domain.SiteStatus) bool {
+	return prevStatus != domain.SiteStatusError && nextStatus == domain.SiteStatusError
 }
 
 // ProbeSite runs one live upstream probe outside DB transactions for a site owned by userID,
@@ -45,6 +55,14 @@ func (s *Service) ProbeSite(ctx context.Context, userID, siteID string, trigger 
 	}
 	if site == nil {
 		return nil, fmt.Errorf("%w: site %s", bizerr.SiteNotFound, siteID)
+	}
+
+	// Rate limit manual probes (per-site 15s cooldown + per-user 10/min) after ownership check
+	// (校验站点归属后对手动探测执行单站 15 秒冷却与每用户 10 次/分钟限频)
+	if trigger == domain.ProbeTriggerManual {
+		if err := s.checkManualProbeLimit(ctx, userID, siteID); err != nil {
+			return nil, err
+		}
 	}
 
 	// Coordinate manual probes with the background scheduler using the same per-site Redis lock
@@ -106,21 +124,37 @@ func (s *Service) ProbeSite(ctx context.Context, userID, siteID string, trigger 
 		writeCtx, cancelWrite := context.WithTimeout(context.WithoutCancel(ctx), postHTTPWriteTimeout)
 		defer cancelWrite()
 
-		var failedSite models.MonitoredSites
+		var (
+			failedSite     models.MonitoredSites
+			siteErrorAlert *pendingAlert
+			siteChannelIDs []string
+		)
 		txErr := s.db.WithContext(writeCtx).Transaction(func(tx *gorm.DB) error {
 			sitesModel := models.NewMonitoredSitesModel(tx)
 			probeLogsModel := models.NewProbeLogsModel(tx)
+			eventsModel := models.NewAlertEventsModel(tx)
 
-			updated, err := sitesModel.RecordProbeFailure(writeCtx, site.Id, probedAt, safeErr, probeCfg.MaxFailStreak)
+			// Lock the site row so concurrent failures cannot emit duplicate site_error alerts
+			// (先加行锁读取失败前状态，防止并发失败时重复发送站点异常告警)
+			liveSite, err := sitesModel.FindOneByUserForUpdate(writeCtx, site.Id, userID)
+			if err != nil {
+				return fmt.Errorf("lock site %s before probe failure: %w", site.Id, err)
+			}
+			if liveSite == nil {
+				return fmt.Errorf("%w: site %s", bizerr.SiteNotFound, site.Id)
+			}
+			prevStatus := liveSite.Status
+
+			updated, err := sitesModel.RecordProbeFailure(writeCtx, liveSite.Id, probedAt, safeErr, probeCfg.MaxFailStreak)
 			if err != nil {
 				if errors.Is(err, models.ErrConflict) {
-					return fmt.Errorf("%w: site %s", bizerr.SiteNotFound, site.Id)
+					return fmt.Errorf("%w: site %s", bizerr.SiteNotFound, liveSite.Id)
 				}
-				return fmt.Errorf("record probe failure for site %s: %w", site.Id, err)
+				return fmt.Errorf("record probe failure for site %s: %w", liveSite.Id, err)
 			}
 			if err := probeLogsModel.InsertOne(writeCtx, &models.ProbeLogs{
 				RequestId:     reqID,
-				SiteId:        site.Id,
+				SiteId:        liveSite.Id,
 				TriggerSource: trigger,
 				HttpStatus:    httpStatus,
 				Success:       false,
@@ -128,15 +162,40 @@ func (s *Service) ProbeSite(ctx context.Context, userID, siteID string, trigger 
 				DurationMs:    durationMs,
 				ErrorMessage:  safeErr,
 			}); err != nil {
-				return fmt.Errorf("insert failed probe log for site %s: %w", site.Id, err)
+				return fmt.Errorf("insert failed probe log for site %s: %w", liveSite.Id, err)
 			}
+
+			// Emit one deduplicated site_error alert on the transition into SiteStatusError
+			// (站点首次连续失败进入异常状态时产生 1 条去重告警，恢复正常前不再重复推送)
+			if shouldEmitSiteErrorAlert(prevStatus, updated.Status) {
+				errEv := models.AlertEvents{
+					UserId:         updated.UserId,
+					RequestId:      reqID,
+					SiteId:         updated.Id,
+					BizDate:        domain.BizDate(probedAt),
+					GroupKey:       siteErrorEventGroupKey,
+					Kind:           domain.AlertKindSiteError,
+					GroupName:      updated.Host,
+					CandidatesJson: "[]",
+					TriggeredAt:    probedAt,
+				}
+				if err := eventsModel.InsertOne(writeCtx, &errEv); err != nil {
+					return fmt.Errorf("insert site_error alert event for site %s: %w", updated.Id, err)
+				}
+				siteErrorAlert = &pendingAlert{event: errEv}
+				siteChannelIDs = unmarshalStringSliceJSON(updated.ChannelIds)
+			}
+
 			failedSite = *updated
 			return nil
 		})
 		if txErr != nil {
 			return nil, txErr
 		}
-		logx.WithContext(writeCtx).Infof("probe failed site=%s user=%s host=%s streak=%d status=%s err=%s", site.Id, userID, site.Host, failedSite.FailStreak, failedSite.Status, safeErr)
+		logx.WithContext(writeCtx).Infof("probe failed site=%s user=%s host=%s streak=%d status=%s site_error_alert=%v err=%s", site.Id, userID, site.Host, failedSite.FailStreak, failedSite.Status, siteErrorAlert != nil, safeErr)
+		if siteErrorAlert != nil && len(siteChannelIDs) > 0 && s.notifier != nil {
+			s.dispatchAlertsAsync(reqID, failedSite, siteChannelIDs, []pendingAlert{*siteErrorAlert}, notifyCfg.Enabled)
+		}
 		return nil, fetchErr
 	}
 
@@ -471,7 +530,10 @@ func (s *Service) dispatchAlertsAsync(
 			}
 		}()
 
-		baseCtx := context.Background()
+		baseCtx := s.bgCtx
+		if baseCtx == nil {
+			baseCtx = context.Background()
+		}
 		if reqID != "" {
 			baseCtx = request.WithID(baseCtx, reqID)
 		}
@@ -501,14 +563,13 @@ func (s *Service) deliverOneAlert(
 	item pendingAlert,
 	notifyEnabled bool,
 ) {
-	ctx, cancel := context.WithTimeout(baseCtx, perDeliveryTimeout)
-	defer cancel()
-
 	deliveriesModel := models.NewAlertDeliveriesModel(s.db)
 	eventID := item.event.Id
 	dispatchKey := models.AlertEventDispatchKey(eventID, ch.Id)
 
 	if !notifyEnabled {
+		skipCtx, cancelSkip := context.WithTimeout(context.WithoutCancel(baseCtx), postHTTPWriteTimeout)
+		defer cancelSkip()
 		row := &models.AlertDeliveries{
 			UserId:       site.UserId,
 			RequestId:    reqID,
@@ -521,12 +582,13 @@ func (s *Service) deliverOneAlert(
 			Attempts:     0,
 			LastError:    "notify disabled",
 		}
-		if _, err := deliveriesModel.InsertDedup(ctx, row); err != nil {
-			logx.WithContext(ctx).Errorf("insert skipped delivery event=%s channel=%s: %v", eventID, ch.Id, err)
+		if _, err := deliveriesModel.InsertDedup(skipCtx, row); err != nil {
+			logx.WithContext(skipCtx).Errorf("insert skipped delivery event=%s channel=%s: %v", eventID, ch.Id, err)
 		}
 		return
 	}
 
+	initCtx, cancelInit := context.WithTimeout(context.WithoutCancel(baseCtx), postHTTPWriteTimeout)
 	row := &models.AlertDeliveries{
 		UserId:       site.UserId,
 		RequestId:    reqID,
@@ -538,30 +600,97 @@ func (s *Service) deliverOneAlert(
 		Status:       domain.DeliveryStatusPending,
 		Attempts:     0,
 	}
-	inserted, err := deliveriesModel.InsertDedup(ctx, row)
+	inserted, err := deliveriesModel.InsertDedup(initCtx, row)
+	cancelInit()
 	if err != nil {
-		logx.WithContext(ctx).Errorf("insert pending delivery event=%s channel=%s: %v", eventID, ch.Id, err)
+		logx.WithContext(baseCtx).Errorf("insert pending delivery event=%s channel=%s: %v", eventID, ch.Id, err)
 		return
 	}
 	if !inserted {
 		return
 	}
 
-	sendErr := s.notifier.SendAlert(ctx, ch, site, item.event, item.candidates)
+	// Retry transient outbound delivery failures (network/timeout/429/5xx) with bounded backoff
+	// strictly outside DB transactions and without holding per-site probe locks.
+	// (在事务外且不持单站探测锁的情况下，对瞬时外发失败执行有上限的退避重试，最多 3 次。)
+	attempts, sendErr := sendAlertWithRetry(baseCtx, s.deliveryBackoffs, perDeliveryTimeout, func(attemptCtx context.Context) error {
+		return s.notifier.SendAlert(attemptCtx, ch, site, item.event, item.candidates)
+	})
 
 	writeCtx, cancelWrite := context.WithTimeout(context.WithoutCancel(baseCtx), postHTTPWriteTimeout)
 	defer cancelWrite()
 	if sendErr != nil {
 		safeErr := notifier.SafeErrorSummary(sendErr)
-		if uErr := deliveriesModel.UpdateOutcome(writeCtx, row.Id, domain.DeliveryStatusFailed, 1, nil, safeErr); uErr != nil {
+		logx.WithContext(writeCtx).Errorf(
+			"alert delivery permanently failed delivery=%s event=%s kind=%s site=%s channel=%s attempts=%d err=%s",
+			row.Id,
+			eventID,
+			item.event.Kind,
+			site.Id,
+			ch.Id,
+			attempts,
+			safeErr,
+		)
+		if uErr := deliveriesModel.UpdateOutcome(writeCtx, row.Id, domain.DeliveryStatusFailed, attempts, nil, safeErr); uErr != nil {
 			logx.WithContext(writeCtx).Errorf("update failed delivery %s: %v", row.Id, uErr)
 		}
 		return
 	}
 	sentAt := s.now()
-	if uErr := deliveriesModel.UpdateOutcome(writeCtx, row.Id, domain.DeliveryStatusSent, 1, &sentAt, ""); uErr != nil {
+	if attempts > 1 {
+		logx.WithContext(writeCtx).Infof("alert delivery recovered on retry delivery=%s event=%s site=%s channel=%s attempts=%d", row.Id, eventID, site.Id, ch.Id, attempts)
+	}
+	if uErr := deliveriesModel.UpdateOutcome(writeCtx, row.Id, domain.DeliveryStatusSent, attempts, &sentAt, ""); uErr != nil {
 		logx.WithContext(writeCtx).Errorf("update sent delivery %s: %v", row.Id, uErr)
 	}
+}
+
+// sendAlertWithRetry executes sendFn up to 1+len(backoffs) times, sleeping backoffs[i] between
+// retryable failures while honoring ctx cancellation.
+// (执行带上限的退避重试：仅在瞬时可重试错误时按退避间隔重试，受 ctx 取消控制并返回精确尝试次数。)
+func sendAlertWithRetry(
+	ctx context.Context,
+	backoffs []time.Duration,
+	attemptTimeout time.Duration,
+	sendFn func(attemptCtx context.Context) error,
+) (int, error) {
+	if attemptTimeout <= 0 {
+		attemptTimeout = perDeliveryTimeout
+	}
+	var (
+		attempts int
+		lastErr  error
+	)
+	for i := 0; i <= len(backoffs); i++ {
+		if ctx.Err() != nil {
+			if lastErr != nil {
+				return attempts, lastErr
+			}
+			return attempts, ctx.Err()
+		}
+		attemptCtx, cancel := context.WithTimeout(ctx, attemptTimeout)
+		lastErr = sendFn(attemptCtx)
+		cancel()
+		attempts++
+		if lastErr == nil {
+			return attempts, nil
+		}
+		if !notifier.IsRetryableDeliveryError(lastErr) || i == len(backoffs) {
+			return attempts, lastErr
+		}
+		wait := backoffs[i]
+		if wait <= 0 {
+			continue
+		}
+		timer := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return attempts, lastErr
+		case <-timer.C:
+		}
+	}
+	return attempts, lastErr
 }
 
 // computeCandidates returns upstream groups present in latest that are not currently followed on the site

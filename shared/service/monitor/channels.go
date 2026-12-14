@@ -69,9 +69,26 @@ func (s *Service) CreateChannel(ctx context.Context, userID string, in CreateCha
 		return nil, err
 	}
 
+	maxChannels := s.notifySettings().MaxChannelsPerUser
+
 	var saved models.AlertChannels
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		chModel := models.NewAlertChannelsModel(tx)
+
+		// Serialize per-user channel creation under a transaction-scoped advisory lock to enforce quota safely
+		// (使用用户级事务咨询锁串行化渠道计数，防止并发创建突破单账号渠道上限)
+		if maxChannels > 0 {
+			if err := tx.WithContext(ctx).Exec("SELECT pg_advisory_xact_lock(?)", quotaAdvisoryLockKey("channels", userID)).Error; err != nil {
+				return fmt.Errorf("lock user channel quota: %w", err)
+			}
+			curChannels, err := chModel.CountByUser(ctx, userID)
+			if err != nil {
+				return fmt.Errorf("count user channels in tx: %w", err)
+			}
+			if curChannels >= int64(maxChannels) {
+				return fmt.Errorf("%w: user=%s count=%d limit=%d", bizerr.ChannelQuotaExceededWithLimit(maxChannels), userID, curChannels, maxChannels)
+			}
+		}
 
 		preID := uuid.NewString()
 		cipherBytes, sealErr := s.notifier.SealConfig(preID, kind, cleanCfg)
@@ -314,6 +331,9 @@ func (s *Service) TestChannel(ctx context.Context, userID, id string) (*TestChan
 	}
 	if ch == nil {
 		return nil, fmt.Errorf("%w: channel %s", bizerr.ChannelNotFound, id)
+	}
+	if err := s.checkTestChannelRateLimit(ctx, userID); err != nil {
+		return nil, err
 	}
 
 	cfg, err := s.notifier.OpenConfig(ch.Id, ch.Kind, ch.ConfigCipher)

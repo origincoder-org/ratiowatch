@@ -44,3 +44,64 @@ func TestLockKeyAndDueCalculation(t *testing.T) {
 	svc.Stop()
 	svc.Stop()
 }
+
+func TestIsPublicSiteEligibleActiveAndUnreachableRecovery(t *testing.T) {
+	now := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+	sixHours := 6 * time.Hour
+	day := 24 * time.Hour
+
+	t2h := now.Add(-2 * time.Hour)
+	t6h := now.Add(-6 * time.Hour)
+	t23h := now.Add(-23 * time.Hour)
+	t24h := now.Add(-24 * time.Hour)
+
+	cases := []struct {
+		name string
+		site models.PublicSites
+		want bool
+	}{
+		{
+			name: "active probed 2h ago not due",
+			site: models.PublicSites{Status: domain.PublicSiteStatusActive, LastProbeAt: &t2h},
+			want: false,
+		},
+		{
+			name: "active probed 6h ago due",
+			site: models.PublicSites{Status: domain.PublicSiteStatusActive, LastProbeAt: &t6h},
+			want: true,
+		},
+		{
+			name: "unreachable probed 23h ago not due for recovery",
+			site: models.PublicSites{Status: domain.PublicSiteStatusUnreachable, LastProbeAt: &t23h},
+			want: false,
+		},
+		{
+			name: "unreachable probed 24h ago due for recovery",
+			site: models.PublicSites{Status: domain.PublicSiteStatusUnreachable, LastProbeAt: &t24h},
+			want: true,
+		},
+		{
+			name: "unreachable with nil last_probe_at due for recovery",
+			site: models.PublicSites{Status: domain.PublicSiteStatusUnreachable, LastProbeAt: nil},
+			want: true,
+		},
+		{
+			name: "blocked never eligible even if never probed",
+			site: models.PublicSites{Status: domain.PublicSiteStatusBlocked, LastProbeAt: nil},
+			want: false,
+		},
+		{
+			name: "unknown status fails closed",
+			site: models.PublicSites{Status: domain.PublicSiteStatus(99), LastProbeAt: nil},
+			want: false,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := isPublicSiteEligible(tc.site, now, sixHours, day); got != tc.want {
+				t.Fatalf("isPublicSiteEligible() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}

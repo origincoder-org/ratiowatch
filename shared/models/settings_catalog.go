@@ -293,7 +293,7 @@ var catalog = []Group{
 			{
 				Key:   enabledKey,
 				Label: "启用 Cloudflare Turnstile",
-				Hint:  "开启后注册与登录接口强制校验 Turnstile 令牌；关闭时不加载外部脚本，默认关闭",
+				Hint:  "开启后注册、登录与公开申诉接口强制校验 Turnstile 令牌；关闭时不加载外部脚本，默认关闭",
 				Type:  domain.SettingBool,
 			},
 			{
@@ -352,6 +352,13 @@ var catalog = []Group{
 				Type:  domain.SettingInt,
 				check: checkIntRange(1, 20),
 			},
+			{
+				Key:   "max_sites_per_user",
+				Label: "单用户监控站点上限",
+				Hint:  "单账号最多关注的未删除站点数，范围 0–1000（0 表示不限制），默认 50",
+				Type:  domain.SettingInt,
+				check: checkIntRange(0, 1000),
+			},
 		},
 	},
 	{
@@ -363,6 +370,13 @@ var catalog = []Group{
 				Label: "启用定时告警外发",
 				Hint:  "关闭后定时告警仅记录为已跳过，避免本地或测试环境误发真实群；默认开启",
 				Type:  domain.SettingBool,
+			},
+			{
+				Key:   "max_channels_per_user",
+				Label: "单用户报警渠道上限",
+				Hint:  "单账号最多配置的未删除报警渠道数，范围 0–200（0 表示不限制），默认 20",
+				Type:  domain.SettingInt,
+				check: checkIntRange(0, 200),
 			},
 		},
 	},

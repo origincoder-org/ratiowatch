@@ -98,6 +98,17 @@ type TestAlertData struct {
 	NotificationTime time.Time
 }
 
+// SiteErrorData holds template variables for site_error.tmpl (站点连续探测失败告警模板数据)
+type SiteErrorData struct {
+	SiteHost         string
+	Protocol         string
+	RatioPath        string
+	FailStreak       int
+	LastError        string
+	LastOkAt         time.Time
+	NotificationTime time.Time
+}
+
 // RenderRatioChanged renders alert_ratio_changed.tmpl (渲染分组倍率涨跌提醒正文)
 func RenderRatioChanged(data RatioChangedData) (string, error) {
 	if !data.IsUp && !data.IsDown {
@@ -138,6 +149,11 @@ func RenderGroupMissing(data GroupMissingData) (string, error) {
 // RenderTestAlert renders alert_test.tmpl (渲染报警渠道连通性测试正文)
 func RenderTestAlert(data TestAlertData) (string, error) {
 	return renderTemplate("alert_test.tmpl", data)
+}
+
+// RenderSiteError renders site_error.tmpl (渲染站点连续探测异常告警正文)
+func RenderSiteError(data SiteErrorData) (string, error) {
+	return renderTemplate("site_error.tmpl", data)
 }
 
 func renderTemplate(name string, data any) (string, error) {

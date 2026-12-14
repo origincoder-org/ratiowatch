@@ -44,13 +44,19 @@ func newErr(code int64, msgID string) *BizError { return newErrData(code, msgID,
 
 // newErrData builds an error whose text is a template filled with data, e.g. "最多 {{.Max}} 个"
 // (文案是模板、用 data 填充的错误，如「最多 {{.Max}} 个」)
-func newErrData(code int64, msgID string, data any) *BizError {
+func newErrData(code int64, msgID string, data any, extraOpts ...httperr.Option) *BizError {
+	opts := make([]httperr.Option, 0, 2+len(extraOpts))
+	opts = append(
+		opts,
+		httperr.WithECode(messageClass(msgID)),
+		httperr.WithStatusCode(httpStatus(code)),
+	)
+	opts = append(opts, extraOpts...)
 	return httperr.NewBizError2(
 		code,
 		msgID,
 		func(ctx context.Context, id string) string { return localize(ctx, id, data) },
-		httperr.WithECode(messageClass(msgID)),
-		httperr.WithStatusCode(httpStatus(code)),
+		opts...,
 	)
 }
 
@@ -75,7 +81,44 @@ func PublicRecheckCooldownAfter(retryAfterSeconds int64) *BizError {
 	if retryAfterSeconds <= 0 {
 		return PublicRecheckCooldown
 	}
-	return newErrData(RCPublicRecheckCooldown, "too_many_requests.public_recheck_cooldown", map[string]int64{"RetryAfter": retryAfterSeconds})
+	return newErrData(
+		RCPublicRecheckCooldown,
+		"too_many_requests.public_recheck_cooldown",
+		map[string]int64{"RetryAfter": retryAfterSeconds},
+		httperr.WithRetryAfter(retryAfterSeconds),
+	)
+}
+
+// SiteProbeCooldownAfter returns a 429002 error localized with the remaining per-site manual probe cooldown seconds.
+// (返回携带剩余冷却秒数的 429002 手动探测冷却错误。)
+func SiteProbeCooldownAfter(retryAfterSeconds int64) *BizError {
+	if retryAfterSeconds <= 0 {
+		return SiteProbeCooldown
+	}
+	return newErrData(
+		RCSiteProbeCooldown,
+		"too_many_requests.site_probe_cooldown",
+		map[string]int64{"RetryAfter": retryAfterSeconds},
+		httperr.WithRetryAfter(retryAfterSeconds),
+	)
+}
+
+// SiteQuotaExceededWithLimit returns a 403008 error localized with the configured per-user followed site quota.
+// (返回携带单账号最大关注站点数上限的 403008 配额超限错误。)
+func SiteQuotaExceededWithLimit(max int) *BizError {
+	if max <= 0 {
+		return SiteQuotaExceeded
+	}
+	return newErrData(RCSiteQuotaExceeded, "forbidden.site_quota_exceeded", map[string]int{"Max": max})
+}
+
+// ChannelQuotaExceededWithLimit returns a 403009 error localized with the configured per-user alert channel quota.
+// (返回携带单账号最大报警渠道数上限的 403009 配额超限错误。)
+func ChannelQuotaExceededWithLimit(max int) *BizError {
+	if max <= 0 {
+		return ChannelQuotaExceeded
+	}
+	return newErrData(RCChannelQuotaExceeded, "forbidden.channel_quota_exceeded", map[string]int{"Max": max})
 }
 
 // parseField pulls the field name out of go-zero's request mapping errors. mapping

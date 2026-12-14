@@ -111,6 +111,8 @@ const (
 	defaultProbeIntervalSecs         = 300                       // Scheduled probe period while probe.interval_seconds is unset (默认轮询周期 300 秒)
 	defaultProbeTimeoutSecs          = 15                        // Per-site HTTP timeout while probe.timeout_seconds is unset (默认单站超时 15 秒)
 	defaultProbeMaxFails             = 3                         // Failure streak threshold while probe.max_fail_streak is unset (默认连续失败阈值 3 次)
+	defaultProbeMaxSitesPerUser      = 50                        // Default followed sites quota per user while unset (单用户默认监控站点上限 50)
+	defaultNotifyMaxChannelsPerUser  = 20                        // Default alert channels quota per user while unset (单用户默认报警渠道上限 20)
 	defaultPublicProbeIntervalSecs   = 21600                     // Public pool scheduler interval, 6 hours (公开观察池默认巡检周期 6 小时)
 	defaultPublicRecheckCooldownSecs = 600                       // Public site recheck cooldown, 10 minutes (单站公开复测默认冷却 10 分钟)
 	defaultPublicSnapshotRateLimit   = 10                        // Per-IP public snapshots per minute (单 IP 每分钟公开快照上限)
@@ -127,6 +129,8 @@ const (
 	maxProbeTimeoutSecs          = 60
 	minProbeMaxFails             = 1
 	maxProbeMaxFails             = 20
+	maxProbeMaxSitesPerUser      = 1000
+	maxNotifyMaxChannelsPerUser  = 200
 	minPublicProbeIntervalSecs   = 1800
 	maxPublicProbeIntervalSecs   = 86400
 	minPublicRecheckCooldownSecs = 60
@@ -274,13 +278,36 @@ func (s *Snapshot) Turnstile() TurnstileSettings {
 	}
 }
 
+// quotaOrDefault parses a non-negative integer quota where explicit "0" means unlimited,
+// while unset, corrupt, or out-of-range values fail closed to def.
+// (读取非负整数配额：仅显式写入 "0" 表示不限制，未填、损坏或越界均走保护侧回退默认值。)
+func (s *Snapshot) quotaOrDefault(group, key string, def, maxVal int) int {
+	if s == nil {
+		return def
+	}
+	id := group + "." + key
+	if s.isCorrupt(id) {
+		return def
+	}
+	raw := strings.TrimSpace(s.str(group, key))
+	if raw == "" {
+		return def
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < 0 || n > maxVal {
+		return def
+	}
+	return n
+}
+
 // Probe holds runtime polling settings; unset or out-of-range fields fall back to safe defaults
 // (定时探测运行参数；未填或越界字段回退安全默认值)
 type Probe struct {
-	Enabled       bool
-	Interval      time.Duration
-	Timeout       time.Duration
-	MaxFailStreak int
+	Enabled         bool
+	Interval        time.Duration
+	Timeout         time.Duration
+	MaxFailStreak   int
+	MaxSitesPerUser int // 0 means unlimited (0 表示不限制)
 }
 
 // Probe returns the effective probing parameters with built-in defaults applied
@@ -288,10 +315,11 @@ type Probe struct {
 func (s *Snapshot) Probe() Probe {
 	if s == nil {
 		return Probe{
-			Enabled:       true,
-			Interval:      defaultProbeIntervalSecs * time.Second,
-			Timeout:       defaultProbeTimeoutSecs * time.Second,
-			MaxFailStreak: defaultProbeMaxFails,
+			Enabled:         true,
+			Interval:        defaultProbeIntervalSecs * time.Second,
+			Timeout:         defaultProbeTimeoutSecs * time.Second,
+			MaxFailStreak:   defaultProbeMaxFails,
+			MaxSitesPerUser: defaultProbeMaxSitesPerUser,
 		}
 	}
 	intervalSecs := s.num(GroupProbe, "interval_seconds")
@@ -307,26 +335,32 @@ func (s *Snapshot) Probe() Probe {
 		maxFails = defaultProbeMaxFails
 	}
 	return Probe{
-		Enabled:       s.boolDefaultOn(GroupProbe, enabledKey),
-		Interval:      time.Duration(intervalSecs) * time.Second,
-		Timeout:       time.Duration(timeoutSecs) * time.Second,
-		MaxFailStreak: maxFails,
+		Enabled:         s.boolDefaultOn(GroupProbe, enabledKey),
+		Interval:        time.Duration(intervalSecs) * time.Second,
+		Timeout:         time.Duration(timeoutSecs) * time.Second,
+		MaxFailStreak:   maxFails,
+		MaxSitesPerUser: s.quotaOrDefault(GroupProbe, "max_sites_per_user", defaultProbeMaxSitesPerUser, maxProbeMaxSitesPerUser),
 	}
 }
 
 // Notify holds runtime outbound alert settings (告警外发运行参数)
 type Notify struct {
-	Enabled bool
+	Enabled            bool
+	MaxChannelsPerUser int // 0 means unlimited (0 表示不限制)
 }
 
 // Notify returns the effective scheduled alert delivery settings
 // (返回带内置默认值的定时告警外发设置)
 func (s *Snapshot) Notify() Notify {
 	if s == nil {
-		return Notify{Enabled: true}
+		return Notify{
+			Enabled:            true,
+			MaxChannelsPerUser: defaultNotifyMaxChannelsPerUser,
+		}
 	}
 	return Notify{
-		Enabled: s.boolDefaultOn(GroupNotify, enabledKey),
+		Enabled:            s.boolDefaultOn(GroupNotify, enabledKey),
+		MaxChannelsPerUser: s.quotaOrDefault(GroupNotify, "max_channels_per_user", defaultNotifyMaxChannelsPerUser, maxNotifyMaxChannelsPerUser),
 	}
 }
 

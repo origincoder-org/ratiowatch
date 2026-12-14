@@ -195,17 +195,29 @@ func (s *Service) CreateFollow(ctx context.Context, userID string, in CreateFoll
 		return nil, err
 	}
 
-	// Fast conflict check before calling the upstream endpoint (在请求上游前先拦截同用户活跃冲突)
-	existing, err := models.NewMonitoredSitesModel(s.db).FindBySiteKey(ctx, models.BuildSiteKey(userID, normHost, normPath))
+	// Fast conflict and quota checks before calling the upstream endpoint
+	// (请求上游前先拦截同用户重复关注与单账号站点配额超限，避免无效出站探测)
+	sitesRead := models.NewMonitoredSitesModel(s.db)
+	existing, err := sitesRead.FindBySiteKey(ctx, models.BuildSiteKey(userID, normHost, normPath))
 	if err != nil {
 		return nil, fmt.Errorf("check existing site %s%s: %w", normHost, normPath, err)
 	}
 	if existing != nil {
 		return nil, fmt.Errorf("%w: site %s%s", bizerr.SiteAlreadyFollowed, normHost, normPath)
 	}
+	probeCfg := s.probeSettings()
+	if probeCfg.MaxSitesPerUser > 0 {
+		curSites, countErr := sitesRead.CountByUser(ctx, userID)
+		if countErr != nil {
+			return nil, fmt.Errorf("count user sites before create: %w", countErr)
+		}
+		if curSites >= int64(probeCfg.MaxSitesPerUser) {
+			return nil, fmt.Errorf("%w: user=%s count=%d limit=%d", bizerr.SiteQuotaExceededWithLimit(probeCfg.MaxSitesPerUser), userID, curSites, probeCfg.MaxSitesPerUser)
+		}
+	}
 
 	// Live probe strictly outside DB transactions using the chosen proxy mode (事务外按选定代理模式实时探测，失败绝不建脏站)
-	probeRes, err := s.probe.FetchWithProxy(ctx, normHost, proto, normPath, proxyMode, s.probeSettings().Timeout)
+	probeRes, err := s.probe.FetchWithProxy(ctx, normHost, proto, normPath, proxyMode, probeCfg.Timeout)
 	if err != nil {
 		return nil, err
 	}
@@ -239,6 +251,21 @@ func (s *Service) CreateFollow(ctx context.Context, userID string, in CreateFoll
 		groupsModel := models.NewFollowedGroupsModel(tx)
 		dailyModel := models.NewDailyGroupRatiosModel(tx)
 		probeLogsModel := models.NewProbeLogsModel(tx)
+
+		// Serialize per-user site creation under a transaction-scoped advisory lock to prevent concurrent quota bypass
+		// (使用用户级事务咨询锁串行化建站计数，防止并发请求突破单账号站点上限)
+		if probeCfg.MaxSitesPerUser > 0 {
+			if err := tx.WithContext(ctx).Exec("SELECT pg_advisory_xact_lock(?)", quotaAdvisoryLockKey("sites", userID)).Error; err != nil {
+				return fmt.Errorf("lock user site quota: %w", err)
+			}
+			curSites, err := sitesModel.CountByUser(ctx, userID)
+			if err != nil {
+				return fmt.Errorf("count user sites in tx: %w", err)
+			}
+			if curSites >= int64(probeCfg.MaxSitesPerUser) {
+				return fmt.Errorf("%w: user=%s count=%d limit=%d", bizerr.SiteQuotaExceededWithLimit(probeCfg.MaxSitesPerUser), userID, curSites, probeCfg.MaxSitesPerUser)
+			}
+		}
 
 		site, err := sitesModel.ReviveOrInsert(ctx, &models.MonitoredSites{
 			UserId:           userID,

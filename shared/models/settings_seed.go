@@ -69,8 +69,16 @@ var envSeedBindings = []envSeedBinding{
 		settingID: "probe.max_fail_streak",
 	},
 	{
+		envKey:    "RATIOWATCH_PROBE_MAX_SITES_PER_USER",
+		settingID: "probe.max_sites_per_user",
+	},
+	{
 		envKey:    "RATIOWATCH_NOTIFY_ENABLED",
 		settingID: "notify.enabled",
+	},
+	{
+		envKey:    "RATIOWATCH_NOTIFY_MAX_CHANNELS_PER_USER",
+		settingID: "notify.max_channels_per_user",
 	},
 	{
 		envKey:    "RATIOWATCH_PROXY_ENABLED",

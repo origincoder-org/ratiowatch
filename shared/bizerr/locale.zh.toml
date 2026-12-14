@@ -23,6 +23,8 @@ default = "没有权限执行该操作"
 account_disabled = "账号已被停用，请联系管理员"
 register_disabled = "当前已关闭新用户注册"
 public_feature_disabled = "公开观察档案功能当前已关闭"
+site_quota_exceeded = "{{if .Max}}已达到单账号最多监控 {{.Max}} 个站点的上限{{else}}已达到单账号最大监控站点数量上限{{end}}"
+channel_quota_exceeded = "{{if .Max}}已达到单账号最多配置 {{.Max}} 个报警渠道的上限{{else}}已达到单账号最大报警渠道数量上限{{end}}"
 
 [notfound]
 default = "资源不存在"
@@ -49,6 +51,7 @@ default = "请求内容太大，请删减后重试"
 [too_many_requests]
 default = "请求过于频繁，稍后重试"
 public_recheck_cooldown = "{{if .RetryAfter}}该站点复测冷却中，请 {{.RetryAfter}} 秒后再试{{else}}该站点复测冷却中，请稍后再试{{end}}"
+site_probe_cooldown = "{{if .RetryAfter}}该站点手动探测冷却中，请 {{.RetryAfter}} 秒后再试{{else}}该站点手动探测冷却中，请稍后再试{{end}}"
 
 [internal]
 default = "服务繁忙，请稍后再试"

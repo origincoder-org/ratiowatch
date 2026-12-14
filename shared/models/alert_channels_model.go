@@ -21,6 +21,7 @@ type (
 		FindOneByUser(ctx context.Context, id, userID string) (*AlertChannels, error)
 		ListActive(ctx context.Context) ([]AlertChannels, error)
 		ListByUser(ctx context.Context, userID string) ([]AlertChannels, error)
+		CountByUser(ctx context.Context, userID string) (int64, error)
 		ListByIDs(ctx context.Context, ids []string) ([]AlertChannels, error)
 		ListByIDsAndUser(ctx context.Context, ids []string, userID string) ([]AlertChannels, error)
 		FindEnabledByIDsAndUser(ctx context.Context, ids []string, userID string) ([]AlertChannels, error)
@@ -88,6 +89,20 @@ func (m *customAlertChannelsModel) ListByUser(ctx context.Context, userID string
 		Order("created_at ASC, id ASC").
 		Find(&rows).Error
 	return rows, err
+}
+
+// CountByUser counts non-deleted alert channels owned by userID for quota checks
+// (统计用户当前未软删的报警渠道数，用于创建渠道配额校验)
+func (m *customAlertChannelsModel) CountByUser(ctx context.Context, userID string) (int64, error) {
+	if userID == "" {
+		return 0, nil
+	}
+	var count int64
+	err := m.conn.WithContext(ctx).
+		Model(&AlertChannels{}).
+		Where("user_id = ?", userID).
+		Count(&count).Error
+	return count, err
 }
 
 // ListByIDs returns live alert channels matching ids (按 ID 列表查询未软删报警渠道)

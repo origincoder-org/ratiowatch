@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/bytedance/sonic"
+	"github.com/origincoder-org/ratiowatch/shared/bizerr"
 	"github.com/origincoder-org/ratiowatch/shared/cryptox"
 	"github.com/origincoder-org/ratiowatch/shared/domain"
 	"github.com/origincoder-org/ratiowatch/shared/models"
@@ -38,8 +39,41 @@ const (
 	groupRenamedTitle      = "[倍率监控服务 RatioWatch] 已关注分组名称已同步变更"
 	groupMissingSub2Title  = "[倍率监控服务 RatioWatch] 已关注分组已被站长下架"
 	groupMissingNewTitle   = "[倍率监控服务 RatioWatch] 已关注分组下架或改名"
+	siteErrorTitle         = "[倍率监控服务 RatioWatch] 站点探测连续失败"
 	testAlertTitle         = "[倍率监控服务 RatioWatch] 报警渠道连通性测试成功"
 )
+
+// DeliveryError wraps a sanitized outbound notification error with transient retry classification
+// (包装脱敏后的告警外发错误，并标记是否属于网络超时或 429/5xx 等可退避重试的瞬时失败)
+type DeliveryError struct {
+	Message   string
+	Retryable bool
+}
+
+func (e *DeliveryError) Error() string {
+	if e == nil {
+		return ""
+	}
+	return e.Message
+}
+
+// IsRetryableDeliveryError reports whether err represents a transient outbound delivery failure
+// (network/timeout, HTTP 429/5xx, or provider temporary throttle) safe to retry with backoff.
+// (判断外发错误是否属于网络超时、HTTP 429/5xx 或通道临时限流等瞬时失败，决定是否进行退避重试。)
+func IsRetryableDeliveryError(err error) bool {
+	if err == nil {
+		return false
+	}
+	var de *DeliveryError
+	if errors.As(err, &de) {
+		return de.Retryable
+	}
+	return false
+}
+
+func isRetryableHTTPStatus(status int) bool {
+	return status == http.StatusTooManyRequests || status >= http.StatusInternalServerError
+}
 
 // ProxySettingsProvider supplies the latest decrypted global outbound proxy settings snapshot
 // (提供最新全局出站代理运行参数的回调，与 probe 共用签名)
@@ -264,6 +298,22 @@ func (s *Service) SendAlert(ctx context.Context, ch models.AlertChannels, site m
 			NotificationTime: event.TriggeredAt,
 		})
 
+	case domain.AlertKindSiteError:
+		title = siteErrorTitle
+		var lastOkAt time.Time
+		if site.LastOkAt != nil {
+			lastOkAt = *site.LastOkAt
+		}
+		body, err = RenderSiteError(SiteErrorData{
+			SiteHost:         site.Host,
+			Protocol:         site.Protocol.String(),
+			RatioPath:        site.RatioPath,
+			FailStreak:       site.FailStreak,
+			LastError:        site.LastError,
+			LastOkAt:         lastOkAt,
+			NotificationTime: event.TriggeredAt,
+		})
+
 	default:
 		return fmt.Errorf("unsupported alert kind %d", event.Kind)
 	}
@@ -321,9 +371,13 @@ func (s *Service) deliver(ctx context.Context, channelID string, kind domain.Cha
 
 	elapsed := s.now().Sub(start)
 	if err != nil {
+		retryable := IsRetryableDeliveryError(err)
 		safe := scrubSecrets(err.Error(), cfg, proxyCfg.URL)
-		logx.WithContext(ctx).Errorf("notifier send failed channel=%s kind=%s via_proxy=%v elapsed=%s err=%s", channelID, kind, useProxy, elapsed, safe)
-		return errors.New(safe)
+		logx.WithContext(ctx).Errorf("notifier send failed channel=%s kind=%s via_proxy=%v retryable=%v elapsed=%s err=%s", channelID, kind, useProxy, retryable, elapsed, safe)
+		return &DeliveryError{
+			Message:   safe,
+			Retryable: retryable,
+		}
 	}
 	logx.WithContext(ctx).Infof("notifier send ok channel=%s kind=%s via_proxy=%v elapsed=%s", channelID, kind, useProxy, elapsed)
 	return nil
@@ -349,11 +403,18 @@ func (s *Service) sendWecom(ctx context.Context, cfg Config, content string, use
 		return err
 	}
 	if status < http.StatusOK || status >= http.StatusMultipleChoices {
-		return fmt.Errorf("wecom http %d", status)
+		return &DeliveryError{
+			Message:   fmt.Sprintf("wecom http %d", status),
+			Retryable: isRetryableHTTPStatus(status),
+		}
 	}
 	var parsed webhookResp
 	if err := sonic.ConfigStd.Unmarshal(respBody, &parsed); err == nil && parsed.ErrCode != 0 {
-		return fmt.Errorf("wecom errcode=%d errmsg=%s", parsed.ErrCode, strings.TrimSpace(parsed.ErrMsg))
+		// WeCom -1 (system busy) and 45009 (rate limit) are transient (企微 -1 系统繁忙与 45009 限频可重试)
+		return &DeliveryError{
+			Message:   fmt.Sprintf("wecom errcode=%d errmsg=%s", parsed.ErrCode, strings.TrimSpace(parsed.ErrMsg)),
+			Retryable: parsed.ErrCode == -1 || parsed.ErrCode == 45009,
+		}
 	}
 	return nil
 }
@@ -399,11 +460,18 @@ func (s *Service) sendDingTalk(ctx context.Context, cfg Config, title, content s
 		return err
 	}
 	if status < http.StatusOK || status >= http.StatusMultipleChoices {
-		return fmt.Errorf("dingtalk http %d", status)
+		return &DeliveryError{
+			Message:   fmt.Sprintf("dingtalk http %d", status),
+			Retryable: isRetryableHTTPStatus(status),
+		}
 	}
 	var parsed webhookResp
 	if err := sonic.ConfigStd.Unmarshal(respBody, &parsed); err == nil && parsed.ErrCode != 0 {
-		return fmt.Errorf("dingtalk errcode=%d errmsg=%s", parsed.ErrCode, strings.TrimSpace(parsed.ErrMsg))
+		// DingTalk -1 (system busy) and 130101 (rate limit) are transient (钉钉 -1 系统繁忙与 130101 限频可重试)
+		return &DeliveryError{
+			Message:   fmt.Sprintf("dingtalk errcode=%d errmsg=%s", parsed.ErrCode, strings.TrimSpace(parsed.ErrMsg)),
+			Retryable: parsed.ErrCode == -1 || parsed.ErrCode == 130101,
+		}
 	}
 	return nil
 }
@@ -438,12 +506,18 @@ func (s *Service) sendTelegram(ctx context.Context, cfg Config, content string, 
 			if code == 0 {
 				code = status
 			}
-			return fmt.Errorf("telegram code=%d desc=%s", code, strings.TrimSpace(parsed.Description))
+			return &DeliveryError{
+				Message:   fmt.Sprintf("telegram code=%d desc=%s", code, strings.TrimSpace(parsed.Description)),
+				Retryable: isRetryableHTTPStatus(code),
+			}
 		}
 		return nil
 	}
 	if status < http.StatusOK || status >= http.StatusMultipleChoices {
-		return fmt.Errorf("telegram http %d", status)
+		return &DeliveryError{
+			Message:   fmt.Sprintf("telegram http %d", status),
+			Retryable: isRetryableHTTPStatus(status),
+		}
 	}
 	return nil
 }
@@ -487,27 +561,45 @@ func (s *Service) postJSON(ctx context.Context, targetURL string, payload any, u
 	resp, err := client.Do(req)
 	if err != nil {
 		if errors.Is(err, errWebhookRedirectForbidden) {
-			return nil, 0, fmt.Errorf("outbound request failed: %s", errWebhookRedirectForbidden.Error())
+			return nil, 0, &DeliveryError{
+				Message:   fmt.Sprintf("outbound request failed: %s", errWebhookRedirectForbidden.Error()),
+				Retryable: false,
+			}
 		}
+		// Caller cancellation and SSRF host blocks are terminal; network/timeout errors are transient
+		// (调用方主动取消与 SSRF 内网拦截不重试，网络与超时错误可重试)
+		retryable := !errors.Is(err, context.Canceled) && !errors.Is(err, bizerr.SiteHostBlocked)
 		if useProxy {
 			// Map proxied transport failures to coarse safe categories so resolved internal proxy IPs never leak
 			// (代理外发传输层错误统一映射为粗粒度安全分类，绝不透出解析后的内网 IP:Port 原文)
-			return nil, 0, errors.New(probe.ClassifyProxyTransportError(err))
+			return nil, 0, &DeliveryError{
+				Message:   probe.ClassifyProxyTransportError(err),
+				Retryable: retryable,
+			}
 		}
 		// Unwrap *url.Error so targetURL (holding bot_token / webhook key) never enters errors or logs;
 		// leave truncation to deliver() after scrubSecrets() completes.
 		// (解包 *url.Error 避免完整 URL 泄漏；不在截断前脱敏，统一由 deliver() 先脱敏后截断。)
 		var ue *url.Error
 		if errors.As(err, &ue) && ue.Err != nil {
-			return nil, 0, fmt.Errorf("outbound request failed: %s", ue.Err.Error())
+			return nil, 0, &DeliveryError{
+				Message:   fmt.Sprintf("outbound request failed: %s", ue.Err.Error()),
+				Retryable: retryable,
+			}
 		}
-		return nil, 0, fmt.Errorf("outbound request failed")
+		return nil, 0, &DeliveryError{
+			Message:   "outbound request failed",
+			Retryable: retryable,
+		}
 	}
 	defer resp.Body.Close()
 
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxProviderBodyBytes))
 	if err != nil {
-		return nil, resp.StatusCode, fmt.Errorf("read provider response failed")
+		return nil, resp.StatusCode, &DeliveryError{
+			Message:   "read provider response failed",
+			Retryable: true,
+		}
 	}
 	return body, resp.StatusCode, nil
 }

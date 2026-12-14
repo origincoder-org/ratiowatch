@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"sync"
 
 	"github.com/bytedance/sonic"
@@ -103,8 +104,9 @@ func (e *APIError) Unwrap() error {
 // (面向客户端的业务错误，包含稳定的 6 位数字 ref_code 与可本地化的消息 ID。)
 type BizError struct {
 	*APIError
-	RefCode  int64  `json:"ref_code,omitempty"`
-	RefMsgId string `json:"ref_msg_id,omitempty"`
+	RefCode    int64  `json:"ref_code,omitempty"`
+	RefMsgId   string `json:"ref_msg_id,omitempty"`
+	RetryAfter int64  `json:"retry_after_seconds,omitempty"`
 
 	localizer Localizer
 	ctx       context.Context
@@ -127,6 +129,17 @@ func WithECode(eCode string) Option {
 func WithStatusCode(statusCode int) Option {
 	return func(e *BizError) {
 		e.HTTPStatusCode = statusCode
+	}
+}
+
+// WithRetryAfter attaches cooldown seconds emitted as both the HTTP Retry-After header
+// and optional retry_after_seconds JSON field for rate-limited responses.
+// (附带冷却秒数，在限流响应中同时输出 HTTP Retry-After 头与 JSON retry_after_seconds 字段。)
+func WithRetryAfter(seconds int64) Option {
+	return func(e *BizError) {
+		if seconds > 0 {
+			e.RetryAfter = seconds
+		}
 	}
 }
 
@@ -190,10 +203,11 @@ func (e *BizError) Clone() *BizError {
 		return nil
 	}
 	return &BizError{
-		APIError:  e.APIError,
-		RefCode:   e.RefCode,
-		RefMsgId:  e.RefMsgId,
-		localizer: e.localizer,
+		APIError:   e.APIError,
+		RefCode:    e.RefCode,
+		RefMsgId:   e.RefMsgId,
+		RetryAfter: e.RetryAfter,
+		localizer:  e.localizer,
 	}
 }
 
@@ -231,11 +245,15 @@ func (e *BizError) Json() map[string]any {
 	if e != nil && e.APIError != nil && e.Code != "" {
 		code = e.Code
 	}
-	return map[string]any{
+	m := map[string]any{
 		"code":     code,
 		"message":  e.Localize(),
 		"ref_code": e.RefCode,
 	}
+	if e != nil && e.RetryAfter > 0 {
+		m["retry_after_seconds"] = e.RetryAfter
+	}
+	return m
 }
 
 // Wrapper transforms arbitrary errors before they are serialized to HTTP responses.
@@ -273,9 +291,10 @@ func Wrap(err error) error {
 }
 
 type bizErrorPayload struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
-	RefCode int64  `json:"ref_code"`
+	Code              string `json:"code"`
+	Message           string `json:"message"`
+	RefCode           int64  `json:"ref_code"`
+	RetryAfterSeconds int64  `json:"retry_after_seconds,omitempty"`
 }
 
 type apiErrorPayload struct {
@@ -327,10 +346,14 @@ func Err(w http.ResponseWriter, r *http.Request, err error) {
 		if localized.APIError != nil && localized.Code != "" {
 			code = localized.Code
 		}
+		if localized.RetryAfter > 0 {
+			w.Header().Set("Retry-After", strconv.FormatInt(localized.RetryAfter, 10))
+		}
 		writeJSON(ctx, w, localized.StatusCode(), bizErrorPayload{
-			Code:    code,
-			Message: localized.Localize(),
-			RefCode: localized.RefCode,
+			Code:              code,
+			Message:           localized.Localize(),
+			RefCode:           localized.RefCode,
+			RetryAfterSeconds: localized.RetryAfter,
 		})
 		return
 	}

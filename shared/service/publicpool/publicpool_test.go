@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
@@ -14,6 +16,7 @@ import (
 	"github.com/origincoder-org/ratiowatch/shared/domain"
 	"github.com/origincoder-org/ratiowatch/shared/models"
 	"github.com/origincoder-org/ratiowatch/shared/service/probe"
+	"github.com/origincoder-org/ratiowatch/shared/service/turnstile"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -739,5 +742,127 @@ func TestEnsureFeaturedSiteSeededNoopWhenNilDeps(t *testing.T) {
 	svc := New(Deps{})
 	if err := svc.EnsureFeaturedSiteSeeded(context.Background()); err != nil {
 		t.Fatalf("EnsureFeaturedSiteSeeded with nil deps = %v, want nil", err)
+	}
+}
+
+func TestVerifyAppealTurnstile(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Secret   string `json:"secret"`
+			Response string `json:"response"`
+		}
+		if err := sonic.ConfigStd.NewDecoder(r.Body).Decode(&body); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch body.Response {
+		case "valid-appeal-token":
+			_, _ = w.Write([]byte(`{"success":true,"action":"appeal"}`))
+		case "wrong-action-token":
+			_, _ = w.Write([]byte(`{"success":true,"action":"login"}`))
+		default:
+			_, _ = w.Write([]byte(`{"success":false,"error-codes":["invalid-input-response"]}`))
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	enabledSnap := models.NewSnapshot(map[string]string{
+		"turnstile.enabled":    "true",
+		"turnstile.site_key":   "site-key-123",
+		"turnstile.secret_key": "secret-key-123",
+	})
+	disabledSnap := models.NewSnapshot(map[string]string{
+		"turnstile.enabled": "false",
+	})
+	misconfiguredSnap := models.NewSnapshot(map[string]string{
+		"turnstile.enabled":  "true",
+		"turnstile.site_key": "site-key-only",
+	})
+
+	cases := []struct {
+		name    string
+		snap    *models.Snapshot
+		token   string
+		wantErr error
+	}{
+		{
+			name:    "disabled passes without token",
+			snap:    disabledSnap,
+			token:   "",
+			wantErr: nil,
+		},
+		{
+			name:    "enabled missing token fails with CaptchaRequired",
+			snap:    enabledSnap,
+			token:   "",
+			wantErr: bizerr.CaptchaRequired,
+		},
+		{
+			name:    "enabled valid appeal token passes",
+			snap:    enabledSnap,
+			token:   "valid-appeal-token",
+			wantErr: nil,
+		},
+		{
+			name:    "enabled wrong action fails closed",
+			snap:    enabledSnap,
+			token:   "wrong-action-token",
+			wantErr: bizerr.CaptchaFailed,
+		},
+		{
+			name:    "enabled invalid token fails with CaptchaFailed",
+			snap:    enabledSnap,
+			token:   "bad-token",
+			wantErr: bizerr.CaptchaFailed,
+		},
+		{
+			name:    "misconfigured fails closed",
+			snap:    misconfiguredSnap,
+			token:   "valid-appeal-token",
+			wantErr: bizerr.CaptchaFailed,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ts := turnstile.New(turnstile.Deps{
+				Snapshot:   func() *models.Snapshot { return tc.snap },
+				Endpoint:   srv.URL,
+				HTTPClient: srv.Client(),
+			})
+			svc := New(Deps{Turnstile: ts})
+			err := svc.verifyAppealTurnstile(context.Background(), tc.token, "203.0.113.10")
+			if tc.wantErr == nil {
+				if err != nil {
+					t.Fatalf("verifyAppealTurnstile() error = %v, want nil", err)
+				}
+				return
+			}
+			if !errors.Is(err, tc.wantErr) {
+				t.Fatalf("verifyAppealTurnstile() error = %v, want %v", err, tc.wantErr)
+			}
+		})
+	}
+}
+
+func TestIsScheduledProbeEligibleStatus(t *testing.T) {
+	cases := []struct {
+		name   string
+		status domain.PublicSiteStatus
+		want   bool
+	}{
+		{name: "active eligible", status: domain.PublicSiteStatusActive, want: true},
+		{name: "unreachable eligible for recovery", status: domain.PublicSiteStatusUnreachable, want: true},
+		{name: "blocked never eligible", status: domain.PublicSiteStatusBlocked, want: false},
+		{name: "zero dirty status fails closed", status: domain.PublicSiteStatus(0), want: false},
+		{name: "unknown status fails closed", status: domain.PublicSiteStatus(99), want: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := isScheduledProbeEligibleStatus(tc.status); got != tc.want {
+				t.Fatalf("isScheduledProbeEligibleStatus(%v) = %v, want %v", tc.status, got, tc.want)
+			}
+		})
 	}
 }

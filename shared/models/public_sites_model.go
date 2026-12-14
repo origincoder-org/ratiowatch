@@ -26,6 +26,7 @@ type (
 		ListAdmin(ctx context.Context, filter AdminPublicSiteFilter) ([]PublicSites, int64, error)
 		StatsAdmin(ctx context.Context, minDays int) (AdminPublicSiteStats, error)
 		ListActiveForScheduler(ctx context.Context) ([]PublicSites, error)
+		ListForScheduler(ctx context.Context) ([]PublicSites, error)
 		ListIndexableForSitemap(ctx context.Context, minDays int, limit, offset int) ([]PublicSites, error)
 		CountIndexableForSitemap(ctx context.Context, minDays int) (int64, error)
 		ListFeatured(ctx context.Context, limit int, featuredHost string) ([]PublicSites, error)
@@ -399,6 +400,21 @@ func (m *customPublicSitesModel) ListActiveForScheduler(ctx context.Context) ([]
 	rows := make([]PublicSites, 0)
 	err := m.conn.WithContext(ctx).
 		Where("status = ?", domain.PublicSiteStatusActive).
+		Order("last_probe_at ASC NULLS FIRST, id ASC").
+		Find(&rows).Error
+	return rows, err
+}
+
+// ListForScheduler returns active (status = 10) and unreachable (status = 20) public sites so the
+// scheduler can run normal active probes alongside 24h low-frequency recovery checks while excluding blocked rows.
+// (返回活跃与失联公开观察站，支持常规巡检与失联站 24 小时低频自愈复检，始终排除已屏蔽站点。)
+func (m *customPublicSitesModel) ListForScheduler(ctx context.Context) ([]PublicSites, error) {
+	rows := make([]PublicSites, 0)
+	err := m.conn.WithContext(ctx).
+		Where("status IN ?", []domain.PublicSiteStatus{
+			domain.PublicSiteStatusActive,
+			domain.PublicSiteStatusUnreachable,
+		}).
 		Order("last_probe_at ASC NULLS FIRST, id ASC").
 		Find(&rows).Error
 	return rows, err

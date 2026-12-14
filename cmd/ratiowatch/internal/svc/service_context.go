@@ -213,10 +213,11 @@ func (s *ServiceContext) InitServices() error {
 	s.Scheduler.Start()
 
 	s.PublicPool = publicpool.New(publicpool.Deps{
-		DB:       s.Db,
-		Rdb:      s.Rdb,
-		Settings: s.Settings,
-		Probe:    s.Probe,
+		DB:        s.Db,
+		Rdb:       s.Rdb,
+		Settings:  s.Settings,
+		Probe:     s.Probe,
+		Turnstile: s.Turnstile,
 	})
 	s.PublicScheduler = publicscheduler.New(publicscheduler.Deps{
 		DB:         s.Db,

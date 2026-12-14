@@ -34,6 +34,8 @@ const (
 	RCAccountDisabled       = 403001 // The account was disabled by an admin (账号已被管理员停用)
 	RCRegisterDisabled      = 403006 // Public sign-up is disabled by auth.register_enabled (系统已关闭公开注册)
 	RCPublicFeatureDisabled = 403007 // Public archive feature is disabled by public.enabled (公开档案功能已关闭)
+	RCSiteQuotaExceeded     = 403008 // User reached the maximum number of followed sites (用户已达到单账号最大关注站点数上限)
+	RCChannelQuotaExceeded  = 403009 // User reached the maximum number of alert channels (用户已达到单账号最大报警渠道数上限)
 )
 
 const (
@@ -71,6 +73,8 @@ const (
 	RCTooManyRequests = 429000
 	// RCPublicRecheckCooldown means the public site recheck is still within cooldown (该站点复测冷却中)
 	RCPublicRecheckCooldown = 429001
+	// RCSiteProbeCooldown means a manual probe for the same site is still within cooldown (该站点手动探测冷却中)
+	RCSiteProbeCooldown = 429002
 )
 
 const (

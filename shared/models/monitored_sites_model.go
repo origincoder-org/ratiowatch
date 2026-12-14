@@ -17,11 +17,13 @@ type (
 	MonitoredSitesModel interface {
 		monitoredSitesModel
 		FindOneByUser(ctx context.Context, id, userID string) (*MonitoredSites, error)
+		FindOneByUserForUpdate(ctx context.Context, id, userID string) (*MonitoredSites, error)
 		FindBySiteKey(ctx context.Context, siteKey string) (*MonitoredSites, error)
 		FindBySiteKeyUnscoped(ctx context.Context, siteKey string) (*MonitoredSites, error)
 		ReviveOrInsert(ctx context.Context, data *MonitoredSites) (*MonitoredSites, error)
 		ListActive(ctx context.Context) ([]MonitoredSites, error)
 		ListByUser(ctx context.Context, userID string) ([]MonitoredSites, error)
+		CountByUser(ctx context.Context, userID string) (int64, error)
 		UpdateConfig(ctx context.Context, id string, fields MonitoredSiteConfigUpdate) error
 		RecordProbeSuccess(ctx context.Context, id string, probedAt time.Time, latestGroupsJSON string) error
 		RecordProbeFailure(ctx context.Context, id string, probedAt time.Time, errMsg string, maxFailStreak int) (*MonitoredSites, error)
@@ -63,6 +65,17 @@ func (m *customMonitoredSitesModel) FindOneByUser(ctx context.Context, id, userI
 		return nil, nil
 	}
 	return first[MonitoredSites](m.conn.WithContext(ctx).Where("id = ? AND user_id = ?", id, userID))
+}
+
+// FindOneByUserForUpdate locks and returns the live site matching (id, userID) inside an active transaction
+// (在事务内加 FOR UPDATE 行锁查询未软删站点，用于安全判定状态迁移边界)
+func (m *customMonitoredSitesModel) FindOneByUserForUpdate(ctx context.Context, id, userID string) (*MonitoredSites, error) {
+	if id == "" || userID == "" {
+		return nil, nil
+	}
+	return first[MonitoredSites](m.conn.WithContext(ctx).
+		Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("id = ? AND user_id = ?", id, userID))
 }
 
 // FindBySiteKey returns the live site matching siteKey, or (nil, nil) when absent
@@ -154,6 +167,20 @@ func (m *customMonitoredSitesModel) ListByUser(ctx context.Context, userID strin
 		Order("created_at ASC, id ASC").
 		Find(&rows).Error
 	return rows, err
+}
+
+// CountByUser counts non-deleted monitored sites owned by userID for quota checks
+// (统计用户当前未软删的监控站点数，用于创建站点配额校验)
+func (m *customMonitoredSitesModel) CountByUser(ctx context.Context, userID string) (int64, error) {
+	if userID == "" {
+		return 0, nil
+	}
+	var count int64
+	err := m.conn.WithContext(ctx).
+		Model(&MonitoredSites{}).
+		Where("user_id = ?", userID).
+		Count(&count).Error
+	return count, err
 }
 
 // UpdateConfig updates the specified configuration fields on a live site.

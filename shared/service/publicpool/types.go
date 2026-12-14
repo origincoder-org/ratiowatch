@@ -183,11 +183,12 @@ type RecheckSiteResult struct {
 // SubmitAppealInput carries caller inputs for POST /api/public/appeals
 // (站长或权益方提交异议/下架/官方自证申诉入参)
 type SubmitAppealInput struct {
-	Host       string
-	AppealType string
-	Reason     string
-	Contact    string
-	ClientIP   string
+	Host           string
+	AppealType     string
+	Reason         string
+	Contact        string
+	TurnstileToken string
+	ClientIP       string
 }
 
 // PublicAppealView represents an appeal record

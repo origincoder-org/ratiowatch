@@ -1,0 +1,18 @@
+### 🚨 <font color="warning">站点探测连续失败</font>
+> 站点 `{{raw .SiteHost}}` 连续 **{{.FailStreak}}** 次探测失败，已进入采集异常状态
+
+**监控目标**
+- 站点：`{{raw .SiteHost}}`（{{raw (proto .Protocol)}}）
+{{- if .RatioPath}}
+- 采样路径：`{{raw .RatioPath}}`
+{{- end}}
+
+**异常详情**
+- 连续失败次数：**{{.FailStreak}}** 次
+- 最近错误：`{{if .LastError}}{{raw .LastError}}{{else}}上游请求失败{{end}}`
+{{- if not .LastOkAt.IsZero}}
+- 上次成功：{{when .LastOkAt}} CST
+{{- end}}
+
+> 💡 站点恢复正常前不会重复推送此异常告警；探测恢复正常后会自动切回正常状态，请检查目标站点连通性或控制台代理策略
+> <font color="comment">倍率监控服务 RatioWatch · {{when .NotificationTime}} CST</font>

@@ -423,10 +423,11 @@ type PublicSnapshotResp struct {
 }
 
 type SubmitPublicAppealReq struct {
-	Host       string `json:"host" validate:"required,max=255"`                                                   // 申诉涉及域名
-	AppealType string `json:"appeal_type" validate:"required,oneof=data_dispute takedown_request official_claim"` // 申诉类型
-	Reason     string `json:"reason" validate:"required,max=2000"`                                                // 申诉详细说明
-	Contact    string `json:"contact" validate:"required,max=255"`                                                // 联系邮箱或方式
+	Host           string `json:"host" validate:"required,max=255"`                                                   // 申诉涉及域名
+	AppealType     string `json:"appeal_type" validate:"required,oneof=data_dispute takedown_request official_claim"` // 申诉类型
+	Reason         string `json:"reason" validate:"required,max=2000"`                                                // 申诉详细说明
+	Contact        string `json:"contact" validate:"required,max=255"`                                                // 联系邮箱或方式
+	TurnstileToken string `json:"turnstile_token,optional" validate:"max=4096"`                                       // Cloudflare Turnstile 人机验证令牌（服务端开启时必填）
 }
 
 type SubmitPublicAppealResp struct {

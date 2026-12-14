@@ -21,6 +21,7 @@ const (
 	defaultStaggerDelay = 200 * time.Millisecond
 	defaultInterval     = 300 * time.Second
 	defaultTimeout      = 15 * time.Second
+	defaultConcurrency  = 6
 	probeBufferTimeout  = 10 * time.Second
 	unlockTimeout       = 3 * time.Second
 )
@@ -41,11 +42,12 @@ type Deps struct {
 	Monitor      *monitor.Service
 	TickInterval time.Duration
 	StaggerDelay time.Duration
+	Concurrency  int // Bounded worker pool size; defaults to 6 (有界并发工作协程数，默认 6)
 	Now          func() time.Time
 }
 
 // Service runs background periodic probing across monitored sites with per-site Redis locks
-// (后台定时轮询监控站点的调度服务，按站点加 Redis 分布式锁错峰探测)
+// (后台定时轮询监控站点的调度服务，按站点加 Redis 分布式锁错峰并发探测)
 type Service struct {
 	db           *gorm.DB
 	rdb          redis.UniversalClient
@@ -53,6 +55,7 @@ type Service struct {
 	monitor      *monitor.Service
 	tickInterval time.Duration
 	staggerDelay time.Duration
+	concurrency  int
 	now          func() time.Time
 
 	ctx      context.Context
@@ -75,6 +78,10 @@ func New(deps Deps) *Service {
 	} else if stagger == 0 {
 		stagger = defaultStaggerDelay
 	}
+	concurrency := deps.Concurrency
+	if concurrency <= 0 {
+		concurrency = defaultConcurrency
+	}
 	nowFn := deps.Now
 	if nowFn == nil {
 		nowFn = time.Now
@@ -87,6 +94,7 @@ func New(deps Deps) *Service {
 		monitor:      deps.Monitor,
 		tickInterval: tick,
 		staggerDelay: stagger,
+		concurrency:  concurrency,
 		now:          nowFn,
 		ctx:          ctx,
 		cancel:       cancel,
@@ -162,69 +170,153 @@ func (s *Service) RunOnce(ctx context.Context) PassSummary {
 		return summary
 	}
 
-	for idx, site := range due {
-		if passCtx.Err() != nil {
-			summary.Skipped += len(due) - idx
+	summary = runWorkerPool(passCtx, due, s.concurrency, s.staggerDelay, func(workerCtx context.Context, site models.MonitoredSites) (bool, bool) {
+		return s.processSite(workerCtx, site, cfg.Timeout)
+	})
+
+	logx.WithContext(passCtx).Infof(
+		"probe schedule pass picked=%d succeeded=%d failed=%d skipped=%d concurrency=%d",
+		summary.Picked,
+		summary.Succeeded,
+		summary.Failed,
+		summary.Skipped,
+		s.concurrency,
+	)
+	return summary
+}
+
+// runWorkerPool executes due site probes concurrently with a bounded worker count, stagger pacing,
+// ctx cancellation draining, and per-job panic recovery so one slow site never stalls the pass.
+// (有界并发工作池：控制最大并发与发车错峰，受 ctx 取消控制且对单个站点 panic 做隔离恢复，避免慢站阻塞整轮巡检。)
+func runWorkerPool(
+	ctx context.Context,
+	sites []models.MonitoredSites,
+	concurrency int,
+	stagger time.Duration,
+	work func(context.Context, models.MonitoredSites) (picked bool, ok bool),
+) PassSummary {
+	if len(sites) == 0 {
+		return PassSummary{}
+	}
+	workers := concurrency
+	if workers <= 0 {
+		workers = defaultConcurrency
+	}
+	if workers > len(sites) {
+		workers = len(sites)
+	}
+
+	var (
+		pickedCnt    atomic.Int64
+		succeededCnt atomic.Int64
+		failedCnt    atomic.Int64
+		skippedCnt   atomic.Int64
+		wg           sync.WaitGroup
+	)
+	jobs := make(chan models.MonitoredSites, workers)
+
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for site := range jobs {
+				if ctx.Err() != nil {
+					skippedCnt.Add(1)
+					continue
+				}
+				picked, ok := runSiteSafe(ctx, site, work)
+				if !picked {
+					skippedCnt.Add(1)
+					continue
+				}
+				pickedCnt.Add(1)
+				if ok {
+					succeededCnt.Add(1)
+				} else {
+					failedCnt.Add(1)
+				}
+			}
+		}()
+	}
+
+	for idx, site := range sites {
+		if ctx.Err() != nil {
+			skippedCnt.Add(int64(len(sites) - idx))
 			break
 		}
-		if idx > 0 && s.staggerDelay > 0 {
-			timer := time.NewTimer(s.staggerDelay)
+		if idx > 0 && stagger > 0 {
+			timer := time.NewTimer(stagger)
 			select {
-			case <-passCtx.Done():
+			case <-ctx.Done():
 				timer.Stop()
-				summary.Skipped += len(due) - idx
-				goto report
+				skippedCnt.Add(int64(len(sites) - idx))
+				goto doneDispatch
 			case <-timer.C:
 			}
 		}
-
-		if site.UserId == "" {
-			logx.WithContext(passCtx).Errorf("probe schedule skip site=%s: empty user_id", site.Id)
-			summary.Skipped++
-			continue
+		select {
+		case <-ctx.Done():
+			skippedCnt.Add(int64(len(sites) - idx))
+			goto doneDispatch
+		case jobs <- site:
 		}
+	}
 
-		if s.isBackedOff(passCtx, site.Id) {
-			summary.Skipped++
-			continue
-		}
+doneDispatch:
+	close(jobs)
+	wg.Wait()
 
-		dl := redislock.New(s.rdb, LockKey(site.Id), cfg.Timeout+probeBufferTimeout+10*time.Second)
-		acquired, lockErr := dl.TryLock(passCtx)
-		if lockErr != nil {
-			logx.WithContext(passCtx).Errorf("probe schedule acquire lock site=%s: %v", site.Id, lockErr)
-			summary.Skipped++
-			continue
-		}
-		if !acquired {
-			summary.Skipped++
-			continue
-		}
+	return PassSummary{
+		Picked:    int(pickedCnt.Load()),
+		Succeeded: int(succeededCnt.Load()),
+		Failed:    int(failedCnt.Load()),
+		Skipped:   int(skippedCnt.Load()),
+	}
+}
 
-		summary.Picked++
-		ok := s.probeOne(passCtx, site.UserId, site.Id, cfg.Timeout)
-		if ok {
-			summary.Succeeded++
-		} else {
-			summary.Failed++
+func runSiteSafe(
+	ctx context.Context,
+	site models.MonitoredSites,
+	work func(context.Context, models.MonitoredSites) (picked bool, ok bool),
+) (picked bool, ok bool) {
+	defer func() {
+		if p := recover(); p != nil {
+			logx.WithContext(ctx).Errorf("probe schedule worker panic site=%s: %v", site.Id, p)
+			picked = true
+			ok = false
 		}
+	}()
+	return work(ctx, site)
+}
 
+func (s *Service) processSite(passCtx context.Context, site models.MonitoredSites, timeout time.Duration) (picked bool, ok bool) {
+	if site.UserId == "" {
+		logx.WithContext(passCtx).Errorf("probe schedule skip site=%s: empty user_id", site.Id)
+		return false, false
+	}
+
+	if s.isBackedOff(passCtx, site.Id) {
+		return false, false
+	}
+
+	dl := redislock.New(s.rdb, LockKey(site.Id), timeout+probeBufferTimeout+10*time.Second)
+	acquired, lockErr := dl.TryLock(passCtx)
+	if lockErr != nil {
+		logx.WithContext(passCtx).Errorf("probe schedule acquire lock site=%s: %v", site.Id, lockErr)
+		return false, false
+	}
+	if !acquired {
+		return false, false
+	}
+	defer func() {
 		unlockCtx, cancelUnlock := context.WithTimeout(context.Background(), unlockTimeout)
 		if uErr := dl.Unlock(unlockCtx); uErr != nil {
 			logx.WithContext(passCtx).Errorf("probe schedule release lock site=%s: %v", site.Id, uErr)
 		}
 		cancelUnlock()
-	}
+	}()
 
-report:
-	logx.WithContext(passCtx).Infof(
-		"probe schedule pass picked=%d succeeded=%d failed=%d skipped=%d",
-		summary.Picked,
-		summary.Succeeded,
-		summary.Failed,
-		summary.Skipped,
-	)
-	return summary
+	return true, s.probeOne(passCtx, site.UserId, site.Id, timeout)
 }
 
 func (s *Service) probeOne(ctx context.Context, userID, siteID string, timeout time.Duration) (ok bool) {

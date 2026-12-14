@@ -23,6 +23,8 @@ default = "You do not have permission to perform this action"
 account_disabled = "This account is disabled. Contact an administrator"
 register_disabled = "New account registration is currently disabled"
 public_feature_disabled = "Public archive features are currently disabled"
+site_quota_exceeded = "{{if .Max}}You have reached the limit of {{.Max}} followed sites per account{{else}}You have reached the maximum number of followed sites per account{{end}}"
+channel_quota_exceeded = "{{if .Max}}You have reached the limit of {{.Max}} alert channels per account{{else}}You have reached the maximum number of alert channels per account{{end}}"
 
 [notfound]
 default = "Not found"
@@ -49,6 +51,7 @@ default = "The request is too large. Trim it and try again"
 [too_many_requests]
 default = "Too many requests. Try again later"
 public_recheck_cooldown = "{{if .RetryAfter}}This site is in recheck cooldown. Try again in {{.RetryAfter}} seconds{{else}}This site is in recheck cooldown. Try again later{{end}}"
+site_probe_cooldown = "{{if .RetryAfter}}This site is in probe cooldown. Try again in {{.RetryAfter}} seconds{{else}}This site is in probe cooldown. Try again later{{end}}"
 
 [internal]
 default = "The service is busy. Try again in a moment"

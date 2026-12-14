@@ -560,9 +560,10 @@ func (s *Service) RecheckSite(ctx context.Context, rawHost string) (*RecheckSite
 	}, nil
 }
 
-// ScheduledProbeSite probes one active public site on behalf of publicscheduler.
+// ScheduledProbeSite probes one active or unreachable public site on behalf of publicscheduler.
+// Unreachable sites that return valid groups automatically recover to active with fail_streak reset to 0.
 // It never touches private user tables or personal alert channels.
-// (供独立低频公开巡检调度器调用的单站巡检方法：绝不触发任何私域告警。)
+// (供独立低频公开巡检调度器调用的单站巡检方法：支持活跃站常规巡检与失联站低频自愈恢复，绝不触发任何私域告警。)
 func (s *Service) ScheduledProbeSite(ctx context.Context, site models.PublicSites) error {
 	if err := s.requireDB(); err != nil {
 		return err
@@ -570,13 +571,16 @@ func (s *Service) ScheduledProbeSite(ctx context.Context, site models.PublicSite
 	if s.probe == nil {
 		return errors.New("publicpool: probe dependency is nil")
 	}
-	if site.Status != domain.PublicSiteStatusActive {
+	if !isScheduledProbeEligibleStatus(site.Status) {
 		return nil
 	}
 
 	probeRes, probeErr := s.probe.FetchWithProxy(ctx, site.Host, site.Protocol, site.RatioPath, domain.ProxyModeAuto, s.probeTimeout())
 	now := s.now()
-	if probeErr != nil {
+	if probeErr != nil || probeRes == nil || len(probeRes.Groups) == 0 {
+		if probeErr == nil {
+			probeErr = errors.New("publicpool: scheduled probe returned empty groups")
+		}
 		if _, recErr := models.NewPublicSitesModel(s.db).RecordProbeFailure(ctx, site.Id, now, s.maxFailStreak()); recErr != nil && !errors.Is(recErr, models.ErrConflict) {
 			return fmt.Errorf("publicpool record scheduled failure site=%s: %w", site.Id, recErr)
 		}
@@ -591,11 +595,21 @@ func (s *Service) ScheduledProbeSite(ctx context.Context, site models.PublicSite
 		return txErr
 	}
 
+	if site.Status == domain.PublicSiteStatusUnreachable {
+		logx.WithContext(ctx).Infof("public site recovered from unreachable site_id=%s host=%s groups=%d", site.Id, site.Host, len(probeRes.Groups))
+	}
 	s.notifyCacheInvalidate(CacheInvalidationEvent{
 		Host:   site.Host,
 		Reason: "scheduled_probe",
 	})
 	return nil
+}
+
+// isScheduledProbeEligibleStatus restricts scheduled probes to active and unreachable sites,
+// always failing closed for blocked or unrecognized statuses.
+// (仅允许活跃与失联公开站进入定时巡检，已屏蔽与未知脏状态一律走拒绝侧。)
+func isScheduledProbeEligibleStatus(status domain.PublicSiteStatus) bool {
+	return status == domain.PublicSiteStatusActive || status == domain.PublicSiteStatusUnreachable
 }
 
 func parseGroupsJSON(raw string) []probe.Group {
