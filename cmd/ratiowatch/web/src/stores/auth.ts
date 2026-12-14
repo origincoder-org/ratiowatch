@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import * as authApi from '@/api/auth'
 import { getToken, setToken } from '@/api/client'
-import { getMe, type UserProfile } from '@/api/me'
+import { getMe, updateMe, type UpdateMeReq, type UserProfile } from '@/api/me'
 
 export const useAuth = defineStore('auth', () => {
   const token = ref<string | null>(getToken())
@@ -67,6 +67,14 @@ export const useAuth = defineStore('auth', () => {
     return inflightLoad
   }
 
+  async function updateProfile(req: UpdateMeReq): Promise<UserProfile> {
+    const res = await updateMe(req)
+    user.value = res.user
+    proxyConfigured.value = Boolean(res.proxy_configured)
+    loaded.value = true
+    return res.user
+  }
+
   function setProxyConfigured(configured: boolean) {
     proxyConfigured.value = Boolean(configured)
   }
@@ -100,6 +108,7 @@ export const useAuth = defineStore('auth', () => {
     register,
     login,
     load,
+    updateProfile,
     setProxyConfigured,
     clear,
     logout,

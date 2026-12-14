@@ -24,15 +24,29 @@ const docHref = computed(() => (locale.value === SiteLanguage.English ? '/en/gui
 
 const guideTitle = computed(() => {
   if (props.kind === ChannelKind.DingTalk) return t('monitor.channelGuide.dingtalk.title')
+  if (props.kind === ChannelKind.Feishu) return t('monitor.channelGuide.feishu.title')
   if (props.kind === ChannelKind.Telegram) return t('monitor.channelGuide.telegram.title')
+  if (props.kind === ChannelKind.Webhook) return t('monitor.channelGuide.webhook.title')
   return t('monitor.channelGuide.wecom.title')
 })
 
 const guideCaption = computed(() => {
   if (props.kind === ChannelKind.DingTalk) return t('monitor.channelGuide.dingtalk.caption')
+  if (props.kind === ChannelKind.Feishu) return t('monitor.channelGuide.feishu.caption')
   if (props.kind === ChannelKind.Telegram) return t('monitor.channelGuide.telegram.caption')
+  if (props.kind === ChannelKind.Webhook) return t('monitor.channelGuide.webhook.caption')
   return t('monitor.channelGuide.wecom.caption')
 })
+
+const WEBHOOK_SIGNATURE_FORMULA = 'sha256=HMAC-SHA256(secret, timestamp + "." + body)'
+const WEBHOOK_HEADERS = [
+  'X-RatioWatch-Event',
+  'X-RatioWatch-Timestamp',
+  'X-RatioWatch-Delivery',
+  'X-RatioWatch-Signature',
+] as const
+const WEBHOOK_VERIFY_EXAMPLE =
+  'expected = "sha256=" + hmac_sha256_hex(secret, headers["X-RatioWatch-Timestamp"] + "." + rawBody)'
 
 watch(
   () => props.open,
@@ -223,6 +237,150 @@ async function copyChip(text: string) {
           class="rounded-lg border border-warning-border bg-warning-soft px-3 py-2 text-sm text-warning-ink"
         >
           {{ t('monitor.channelGuide.dingtalk.note') }}
+        </div>
+      </template>
+
+      <!-- Feishu / Lark 3 steps -->
+      <template v-else-if="kind === ChannelKind.Feishu">
+        <ol class="m-0 flex list-none flex-col gap-2 p-0">
+          <li class="flex items-start gap-2.5 text-sm text-ink-secondary">
+            <span
+              class="mt-0.5 inline-grid size-6 shrink-0 place-items-center rounded-full border border-primary-border bg-primary-soft text-sm font-bold text-primary-active"
+              aria-hidden="true"
+            >
+              1
+            </span>
+            <span>
+              {{ t('monitor.channelGuide.feishu.step1Lead')
+              }}<strong class="font-semibold text-ink">{{
+                t('monitor.channelGuide.feishu.step1Highlight')
+              }}</strong
+              >{{ t('monitor.channelGuide.feishu.step1Tail') }}
+            </span>
+          </li>
+          <li class="flex items-start gap-2.5 text-sm text-ink-secondary">
+            <span
+              class="mt-0.5 inline-grid size-6 shrink-0 place-items-center rounded-full border border-primary-border bg-primary-soft text-sm font-bold text-primary-active"
+              aria-hidden="true"
+            >
+              2
+            </span>
+            <span>
+              {{ t('monitor.channelGuide.feishu.step2Lead')
+              }}<strong class="font-semibold text-ink">{{
+                t('monitor.channelGuide.feishu.step2Highlight')
+              }}</strong
+              >{{ t('monitor.channelGuide.feishu.step2Tail') }}
+            </span>
+          </li>
+          <li class="flex items-start gap-2.5 text-sm text-ink-secondary">
+            <span
+              class="mt-0.5 inline-grid size-6 shrink-0 place-items-center rounded-full border border-primary-border bg-primary-soft text-sm font-bold text-primary-active"
+              aria-hidden="true"
+            >
+              3
+            </span>
+            <span>
+              {{ t('monitor.channelGuide.feishu.step3Lead')
+              }}<strong class="font-semibold text-ink">{{
+                t('monitor.channelGuide.feishu.step3Highlight')
+              }}</strong
+              >{{ t('monitor.channelGuide.feishu.step3Mid')
+              }}<code class="rounded bg-surface-subtle px-1.5 py-0.5 font-mono text-sm break-all text-ink"
+                >open.feishu.cn/open-apis/bot/v2/hook/…</code
+              >{{ t('monitor.channelGuide.feishu.step3Tail') }}
+            </span>
+          </li>
+        </ol>
+        <div
+          class="rounded-lg border border-primary-border bg-primary-tint px-3 py-2 text-sm text-primary-active"
+        >
+          {{ t('monitor.channelGuide.feishu.note') }}
+        </div>
+      </template>
+
+      <!-- Generic JSON Webhook 3 steps + HMAC-SHA256 verification reference -->
+      <template v-else-if="kind === ChannelKind.Webhook">
+        <ol class="m-0 flex list-none flex-col gap-2 p-0">
+          <li class="flex items-start gap-2.5 text-sm text-ink-secondary">
+            <span
+              class="mt-0.5 inline-grid size-6 shrink-0 place-items-center rounded-full border border-primary-border bg-primary-soft text-sm font-bold text-primary-active"
+              aria-hidden="true"
+            >
+              1
+            </span>
+            <span>
+              {{ t('monitor.channelGuide.webhook.step1Lead')
+              }}<code class="rounded bg-surface-subtle px-1.5 py-0.5 font-mono text-sm text-ink"
+                >https://</code
+              >{{ t('monitor.channelGuide.webhook.step1Tail') }}
+            </span>
+          </li>
+          <li class="flex items-start gap-2.5 text-sm text-ink-secondary">
+            <span
+              class="mt-0.5 inline-grid size-6 shrink-0 place-items-center rounded-full border border-primary-border bg-primary-soft text-sm font-bold text-primary-active"
+              aria-hidden="true"
+            >
+              2
+            </span>
+            <span>
+              {{ t('monitor.channelGuide.webhook.step2Lead')
+              }}<strong class="font-semibold text-ink">{{
+                t('monitor.channelGuide.webhook.step2Highlight')
+              }}</strong
+              >{{ t('monitor.channelGuide.webhook.step2Tail') }}
+            </span>
+          </li>
+          <li class="flex items-start gap-2.5 text-sm text-ink-secondary">
+            <span
+              class="mt-0.5 inline-grid size-6 shrink-0 place-items-center rounded-full border border-primary-border bg-primary-soft text-sm font-bold text-primary-active"
+              aria-hidden="true"
+            >
+              3
+            </span>
+            <span>{{ t('monitor.channelGuide.webhook.step3') }}</span>
+          </li>
+        </ol>
+
+        <!-- Copyable Headers & HMAC-SHA256 Signature Formula -->
+        <div class="flex flex-col gap-2 rounded-lg border border-line bg-surface-subtle p-3 text-sm">
+          <div class="font-semibold text-ink">{{ t('monitor.channelGuide.webhook.headersTitle') }}</div>
+          <div class="flex flex-wrap gap-1.5">
+            <button
+              v-for="hdr in WEBHOOK_HEADERS"
+              :key="hdr"
+              type="button"
+              class="inline-flex cursor-pointer items-center gap-1 rounded-md border border-line-strong bg-surface px-2 py-0.5 font-mono text-sm font-semibold text-primary-active transition-colors hover:border-primary hover:bg-primary-soft focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none"
+              :title="t('monitor.channelGuide.copyChipTitle', { text: hdr })"
+              @click="copyChip(hdr)"
+            >
+              <span>{{ hdr }}</span>
+              <Copy class="size-3.5 shrink-0" aria-hidden="true" />
+            </button>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <span class="font-semibold text-ink">{{ t('monitor.channelGuide.webhook.formulaTitle') }}</span>
+            <button type="button" class="btn-link px-1.5" @click="copyChip(WEBHOOK_VERIFY_EXAMPLE)">
+              <Copy class="size-3.5 shrink-0" aria-hidden="true" />
+              <span>{{ t('monitor.channelGuide.webhook.copySnippetBtn') }}</span>
+            </button>
+          </div>
+          <button
+            type="button"
+            class="flex w-full cursor-pointer items-center justify-between gap-2 rounded-md border border-line-strong bg-surface px-2.5 py-2 text-left font-mono text-sm break-all text-ink transition-colors hover:border-primary"
+            :title="t('monitor.channelGuide.copyChipTitle', { text: WEBHOOK_SIGNATURE_FORMULA })"
+            @click="copyChip(WEBHOOK_SIGNATURE_FORMULA)"
+          >
+            <span>X-RatioWatch-Signature: {{ WEBHOOK_SIGNATURE_FORMULA }}</span>
+            <Copy class="size-4 shrink-0 text-primary-active" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div
+          class="rounded-lg border border-warning-border bg-warning-soft px-3 py-2 text-sm text-warning-ink"
+        >
+          {{ t('monitor.channelGuide.webhook.note') }}
         </div>
       </template>
 

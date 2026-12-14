@@ -36,6 +36,11 @@ export interface FollowedSiteItem {
   rep_delta_bps: number // 站点代表涨跌幅万分比
   rep_direction: RatioDirection // 站点代表涨跌方向
   missing_count: number // 缺失态关注分组数量
+  remark: string // 站点备注名（选填，最多 64 字符）
+  muted: boolean // 站点静音开关（开启后事件仍落库但不外发）
+  notify_only_increase: boolean // 仅涨价通知开关
+  min_delta_bps: number // 最小波动幅度门槛（万分比，0 表示不过滤）
+  aggregate_alerts: boolean // 单站同轮多条告警聚合推送开关
 }
 
 export interface FollowListResp {
@@ -59,6 +64,11 @@ export interface CreateFollowReq {
   proxy_mode?: ProxyMode // 可选出站代理访问方式（auto / proxy / direct）
   groups: FollowGroupInput[] // 勾选关注的分组列表
   channel_ids: string[] // 勾选绑定的报警渠道 ID 列表
+  remark?: string // 可选站点备注名（trim 后最多 64 字符）
+  muted?: boolean // 可选站点静音开关（省略默认 false）
+  notify_only_increase?: boolean // 可选仅涨价通知开关（省略默认 false）
+  min_delta_bps?: number // 可选最小波动门槛万分比（0..100000，省略默认 0）
+  aggregate_alerts?: boolean // 可选单站同轮聚合推送开关（省略默认 true）
 }
 
 export interface UpdateFollowReq {
@@ -67,6 +77,11 @@ export interface UpdateFollowReq {
   proxy_mode?: ProxyMode // 可选更新出站代理访问方式（auto / proxy / direct）
   channel_ids?: string[] // 可选更新绑定报警渠道 ID 列表
   update_channels?: boolean // 是否显式覆盖更新绑定渠道
+  remark?: string // 可选更新站点备注名（trim 后最多 64 字符）
+  muted?: boolean // 可选更新站点静音开关
+  notify_only_increase?: boolean // 可选更新仅涨价通知开关
+  min_delta_bps?: number // 可选更新最小波动门槛万分比（0..100000）
+  aggregate_alerts?: boolean // 可选更新单站同轮聚合推送开关
 }
 
 export interface GroupRebindInput {
@@ -95,6 +110,36 @@ export interface ProbeSiteResp {
   probed_at: number // 本次探测完成时间（Unix 秒）
 }
 
+export type ProbeSuccessFilter = 'all' | 'true' | 'false'
+
+export interface ListFollowProbesQuery {
+  success?: ProbeSuccessFilter // 探测结果筛选（all / true / false）
+  page?: number // 页码（默认 1）
+  page_size?: number // 每页条数（默认 20，最大 100）
+}
+
+export interface ProbeLogItem {
+  id: string // 探测日志 ID
+  site_id: string // 所属关注站点 ID
+  trigger_source: string // 触发来源（schedule / manual / create）
+  http_status: number // 上游 HTTP 状态码
+  success: boolean // 探测是否成功
+  group_count: number // 解析到的分组总数
+  duration_ms: number // 探测耗时（毫秒）
+  error_message: string // 失败原因脱敏摘要
+  created_at: number // 探测记录时间（Unix 秒）
+}
+
+export interface ListFollowProbesResp {
+  site_id: string // 所属关注站点 ID
+  site_host: string // 所属站点域名
+  site_remark: string // 所属站点备注名
+  items: ProbeLogItem[] // 探测日志列表
+  total: number // 命中的总条数
+  page: number // 当前页码
+  page_size: number // 每页条数
+}
+
 export const listFollows = () => api.get<FollowListResp>('/follows')
 
 export const createFollow = (req: CreateFollowReq) => api.post<FollowSiteResp>('/follows', req)
@@ -109,3 +154,10 @@ export const updateFollowGroups = (id: string, req: UpdateFollowGroupsReq) =>
 
 export const probeFollowSite = (id: string) =>
   api.post<ProbeSiteResp>(`/follows/${encodeURIComponent(id)}/probe`)
+
+export const listFollowProbes = (id: string, query?: ListFollowProbesQuery) =>
+  api.get<ListFollowProbesResp>(`/follows/${encodeURIComponent(id)}/probes`, {
+    success: query?.success || undefined,
+    page: query?.page,
+    page_size: query?.page_size,
+  })

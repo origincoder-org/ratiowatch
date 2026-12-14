@@ -1,21 +1,33 @@
 import { describe, expect, it } from 'vitest'
 import {
+  AlertKind,
+  CHANNEL_KIND_LIST,
   ChannelKind,
+  DeliveryStatus,
   GroupStatus,
   PreviewProtocol,
+  ProbeTriggerSource,
   Protocol,
   ProxyMode,
+  RATIO_FILTER_LIST,
   RatioDirection,
+  RatioFilter,
+  RatioSortBy,
   SiteStatus,
+  alertKindLabel,
   channelKindLabel,
+  deliveryStatusLabel,
   formatDirectionDelta,
   groupStatusLabel,
   isPreviewProtocol,
   isProxyMode,
   previewProtocolLabel,
+  probeTriggerLabel,
   protocolDefaultPath,
   protocolLabel,
   proxyModeLabel,
+  ratioFilterLabel,
+  ratioSortByLabel,
   siteStatusLabel,
 } from './monitor'
 
@@ -43,6 +55,21 @@ describe('monitor config', () => {
     expect(siteStatusLabel(SiteStatus.Active)).not.toBe(siteStatusLabel(SiteStatus.Error))
     expect(groupStatusLabel(GroupStatus.Active)).not.toBe(groupStatusLabel(GroupStatus.Missing))
     expect(channelKindLabel(ChannelKind.Telegram)).toBe('Telegram')
+    expect(CHANNEL_KIND_LIST).toContain(ChannelKind.Feishu)
+    expect(CHANNEL_KIND_LIST).toContain(ChannelKind.Webhook)
+    expect(channelKindLabel(ChannelKind.Feishu)).not.toBe('')
+    expect(channelKindLabel(ChannelKind.Webhook)).not.toBe('')
+    expect(RATIO_FILTER_LIST).toContain(RatioFilter.Exceeded)
+    expect(RATIO_FILTER_LIST).toContain(RatioFilter.Missing)
+    expect(ratioFilterLabel(RatioFilter.Exceeded)).not.toBe('')
+    expect(ratioFilterLabel(RatioFilter.Missing)).not.toBe('')
+    expect(ratioSortByLabel(RatioSortBy.UpdatedAt)).not.toBe('')
+    expect(alertKindLabel(AlertKind.ThresholdExceeded)).not.toBe('')
+    expect(alertKindLabel('other')).not.toBe('')
+    expect(deliveryStatusLabel(DeliveryStatus.Sent)).not.toBe('')
+    expect(deliveryStatusLabel('other')).not.toBe('')
+    expect(probeTriggerLabel(ProbeTriggerSource.Manual)).not.toBe('')
+    expect(probeTriggerLabel('other')).not.toBe('')
   })
 
   it('formats direction delta including 0x baseline jump', () => {

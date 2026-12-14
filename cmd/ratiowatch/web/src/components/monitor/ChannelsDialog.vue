@@ -14,7 +14,16 @@ import { isApiError } from '@/api/client'
 import ChannelSetupGuide from '@/components/monitor/ChannelSetupGuide.vue'
 import BaseDialog from '@/components/ui/BaseDialog.vue'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
-import { CHANNEL_KIND_LIST, ChannelKind, channelKindLabel, channelKindTone } from '@/config/monitor'
+import {
+  CHANNEL_KIND_LIST,
+  ChannelKind,
+  DeliveryStatus,
+  channelKindLabel,
+  channelKindTone,
+  deliveryStatusLabel,
+  deliveryStatusTone,
+} from '@/config/monitor'
+import { formatRelativeTime, formatTime } from '@/lib/format'
 import { useToast } from '@/stores/toast'
 
 const props = withDefaults(
@@ -53,6 +62,47 @@ const deletingChannel = ref<ChannelItem | null>(null)
 const deleting = ref(false)
 
 const enabledCount = computed(() => props.channels.filter((c) => c.enabled).length)
+
+function isWebhookBasedKind(k: ChannelKind): boolean {
+  return (
+    k === ChannelKind.Wecom ||
+    k === ChannelKind.DingTalk ||
+    k === ChannelKind.Feishu ||
+    k === ChannelKind.Webhook
+  )
+}
+
+function supportsSecretKind(k: ChannelKind): boolean {
+  return k === ChannelKind.DingTalk || k === ChannelKind.Feishu || k === ChannelKind.Webhook
+}
+
+function webhookPlaceholderFor(k: ChannelKind): string {
+  switch (k) {
+    case ChannelKind.Wecom:
+      return t('monitor.channelsDialog.wecomPlaceholder')
+    case ChannelKind.DingTalk:
+      return t('monitor.channelsDialog.dingtalkPlaceholder')
+    case ChannelKind.Feishu:
+      return t('monitor.channelsDialog.feishuPlaceholder')
+    case ChannelKind.Webhook:
+      return t('monitor.channelsDialog.webhookPlaceholder')
+    default:
+      return ''
+  }
+}
+
+function secretPlaceholderFor(k: ChannelKind): string {
+  switch (k) {
+    case ChannelKind.DingTalk:
+      return t('monitor.channelsDialog.secretPlaceholder')
+    case ChannelKind.Feishu:
+      return t('monitor.channelsDialog.feishuSecretPlaceholder')
+    case ChannelKind.Webhook:
+      return t('monitor.channelsDialog.webhookSecretPlaceholder')
+    default:
+      return t('monitor.channelsDialog.secretPlaceholder')
+  }
+}
 
 function resetChannelForm(nextKind: ChannelKind = ChannelKind.Wecom) {
   editingChannel.value = null
@@ -191,6 +241,14 @@ async function submitForm() {
       formError.value = t('monitor.channelsDialog.errorDingtalkRequired')
       return
     }
+    if (kind.value === ChannelKind.Feishu && !cleanWebhook) {
+      formError.value = t('monitor.channelsDialog.errorFeishuRequired')
+      return
+    }
+    if (kind.value === ChannelKind.Webhook && !cleanWebhook) {
+      formError.value = t('monitor.channelsDialog.errorWebhookRequired')
+      return
+    }
     if (kind.value === ChannelKind.Telegram && (!cleanToken || !cleanChatId)) {
       formError.value = t('monitor.channelsDialog.errorTelegramRequired')
       return
@@ -202,16 +260,17 @@ async function submitForm() {
   try {
     if (editing) {
       const req: UpdateChannelReq = { name: cleanName }
-      if (editing.kind === ChannelKind.Wecom) {
+      if (isWebhookBasedKind(editing.kind)) {
         if (cleanWebhook) req.webhook_url = cleanWebhook
-      } else if (editing.kind === ChannelKind.DingTalk) {
-        if (cleanWebhook) req.webhook_url = cleanWebhook
+      }
+      if (supportsSecretKind(editing.kind)) {
         if (clearSecret.value) {
           req.clear_secret = true
         } else if (cleanSecret) {
           req.secret = cleanSecret
         }
-      } else if (editing.kind === ChannelKind.Telegram) {
+      }
+      if (editing.kind === ChannelKind.Telegram) {
         if (cleanToken) req.bot_token = cleanToken
         if (cleanChatId) req.chat_id = cleanChatId
       }
@@ -226,9 +285,8 @@ async function submitForm() {
       await createChannel({
         kind: kind.value,
         name: cleanName,
-        webhook_url:
-          kind.value === ChannelKind.Wecom || kind.value === ChannelKind.DingTalk ? cleanWebhook : undefined,
-        secret: kind.value === ChannelKind.DingTalk && cleanSecret ? cleanSecret : undefined,
+        webhook_url: isWebhookBasedKind(kind.value) ? cleanWebhook : undefined,
+        secret: supportsSecretKind(kind.value) && cleanSecret ? cleanSecret : undefined,
         bot_token: kind.value === ChannelKind.Telegram ? cleanToken : undefined,
         chat_id: kind.value === ChannelKind.Telegram ? cleanChatId : undefined,
         enabled: true,
@@ -311,10 +369,53 @@ async function submitForm() {
               >
                 {{ t('monitor.channelsDialog.signedBadge') }}
               </span>
+              <span
+                v-if="ch.last_delivery_status"
+                class="inline-flex min-h-6 items-center gap-1 rounded-badge border px-2 text-sm font-semibold"
+                :class="deliveryStatusTone(ch.last_delivery_status)"
+                :title="
+                  ch.last_delivery_at > 0
+                    ? t('monitor.channelsDialog.lastDeliveryTooltip', {
+                        status: deliveryStatusLabel(ch.last_delivery_status),
+                        time: formatTime(ch.last_delivery_at),
+                      })
+                    : undefined
+                "
+              >
+                <span>{{
+                  t('monitor.channelsDialog.deliveryHealthBadge', {
+                    status: deliveryStatusLabel(ch.last_delivery_status),
+                  })
+                }}</span>
+              </span>
             </div>
             <span class="truncate font-mono text-sm text-muted">{{ ch.masked_target }}</span>
+            <div
+              v-if="ch.last_test_at > 0 || ch.last_delivery_at > 0"
+              class="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-sm text-muted tabular-nums"
+            >
+              <span v-if="ch.last_test_at > 0" :title="formatTime(ch.last_test_at)">
+                {{ t('monitor.channelsDialog.lastTestAt', { time: formatRelativeTime(ch.last_test_at) }) }}
+              </span>
+              <span v-if="ch.last_delivery_at > 0" :title="formatTime(ch.last_delivery_at)">
+                {{
+                  t('monitor.channelsDialog.lastDeliveryAt', {
+                    time: formatRelativeTime(ch.last_delivery_at),
+                  })
+                }}
+              </span>
+            </div>
             <span v-if="ch.last_test_error" class="text-sm break-words text-danger-ink">
               {{ t('monitor.channelsDialog.lastTestError', { error: ch.last_test_error }) }}
+            </span>
+            <span
+              v-if="ch.last_delivery_error"
+              class="text-sm break-words"
+              :class="
+                ch.last_delivery_status === DeliveryStatus.Failed ? 'text-danger-ink' : 'text-warning-ink'
+              "
+            >
+              {{ t('monitor.channelsDialog.lastDeliveryError', { error: ch.last_delivery_error }) }}
             </span>
           </div>
 
@@ -413,7 +514,7 @@ async function submitForm() {
             </button>
           </div>
           <div
-            class="grid grid-cols-1 gap-2 sm:grid-cols-3"
+            class="grid grid-cols-2 gap-2 sm:grid-cols-3"
             role="radiogroup"
             aria-labelledby="rw-ch-kind-label"
           >
@@ -469,10 +570,14 @@ async function submitForm() {
             />
           </div>
 
-          <!-- DingTalk Secret paired next to Name -->
-          <div v-if="kind === ChannelKind.DingTalk" class="flex flex-col gap-1.5">
+          <!-- Optional Signing Secret paired next to Name (DingTalk / Feishu / Generic Webhook) -->
+          <div v-if="supportsSecretKind(kind)" class="flex flex-col gap-1.5">
             <label class="text-sm font-semibold text-ink-secondary" for="rw-ch-secret">
-              {{ t('monitor.channelsDialog.secretLabel') }}
+              {{
+                kind === ChannelKind.Webhook
+                  ? t('monitor.channelsDialog.webhookSecretLabel')
+                  : t('monitor.channelsDialog.secretLabel')
+              }}
             </label>
             <input
               id="rw-ch-secret"
@@ -483,7 +588,7 @@ async function submitForm() {
               :placeholder="
                 editingChannel
                   ? t('monitor.channelsDialog.secretEditPlaceholder')
-                  : t('monitor.channelsDialog.secretPlaceholder')
+                  : secretPlaceholderFor(kind)
               "
               autocomplete="new-password"
               spellcheck="false"
@@ -510,11 +615,8 @@ async function submitForm() {
             />
           </div>
 
-          <!-- WeCom / DingTalk Webhook URL -->
-          <div
-            v-if="kind === ChannelKind.Wecom || kind === ChannelKind.DingTalk"
-            class="flex flex-col gap-1.5 sm:col-span-2"
-          >
+          <!-- Webhook URL (WeCom / DingTalk / Feishu / Generic Webhook) -->
+          <div v-if="isWebhookBasedKind(kind)" class="flex flex-col gap-1.5 sm:col-span-2">
             <label class="text-sm font-semibold text-ink-secondary" for="rw-ch-webhook">
               {{ t('monitor.channelsDialog.webhookLabel') }}
             </label>
@@ -526,18 +628,16 @@ async function submitForm() {
               :placeholder="
                 editingChannel
                   ? t('monitor.channelsDialog.editCredentialPlaceholder')
-                  : kind === ChannelKind.Wecom
-                    ? t('monitor.channelsDialog.wecomPlaceholder')
-                    : t('monitor.channelsDialog.dingtalkPlaceholder')
+                  : webhookPlaceholderFor(kind)
               "
               autocomplete="off"
               spellcheck="false"
             />
           </div>
 
-          <!-- Clear Secret Option on DingTalk Edit -->
+          <!-- Clear Secret Option on Edit (DingTalk / Feishu / Webhook) -->
           <label
-            v-if="editingChannel && kind === ChannelKind.DingTalk && editingChannel.has_secret"
+            v-if="editingChannel && supportsSecretKind(kind) && editingChannel.has_secret"
             class="flex cursor-pointer items-center gap-2.5 text-sm text-ink-secondary sm:col-span-2"
           >
             <input v-model="clearSecret" type="checkbox" class="rw-check" />

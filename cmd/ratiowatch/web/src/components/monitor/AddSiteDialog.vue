@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { RefreshCw } from 'lucide-vue-next'
+import { ChevronDown, RefreshCw, Search, X } from 'lucide-vue-next'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { ChannelItem } from '@/api/channels'
@@ -21,7 +21,12 @@ import {
   protocolLabel,
   proxyModeLabel,
 } from '@/config/monitor'
-import { extractHostDetails, formatRatioMicros, parseRatioInputToMicros } from '@/lib/ratio'
+import {
+  extractHostDetails,
+  formatRatioMicros,
+  parsePercentInputToBps,
+  parseRatioInputToMicros,
+} from '@/lib/ratio'
 import type { SitePrefill } from '@/lib/redirect'
 import { useToast } from '@/stores/toast'
 
@@ -53,10 +58,22 @@ const ratioPath = ref('')
 const proxyMode = ref<ProxyMode>(ProxyMode.Auto)
 const fetchedGroups = ref<PreviewGroupItem[]>([])
 const selectedGroupKeys = ref<string[]>([])
+const groupSearchQuery = ref('')
+const batchThreshold = ref('')
+const batchThresholdError = ref('')
 const groupThresholds = ref<Record<string, string>>({})
 const thresholdErrors = ref<Record<string, boolean>>({})
 const selectedChannelIds = ref<string[]>([])
 const knownChannelIds = ref<Set<string>>(new Set())
+
+// Site remark & noise-reduction policy (站点备注与告警降噪策略)
+const remark = ref('')
+const muted = ref(false)
+const notifyOnlyIncrease = ref(false)
+const minDeltaPercent = ref('')
+const minDeltaError = ref(false)
+const aggregateAlerts = ref(true)
+const showNoiseConfig = ref(false)
 
 const previewLoading = ref(false)
 const previewError = ref('')
@@ -69,6 +86,18 @@ let fetchSeq = 0
 let debounceTimer: ReturnType<typeof setTimeout> | undefined
 
 const hostDetails = computed(() => extractHostDetails(host.value))
+const remarkCharCount = computed(() => Array.from(remark.value.trim()).length)
+
+const filteredGroups = computed(() => {
+  const needle = groupSearchQuery.value.trim().toLowerCase()
+  if (!needle) return fetchedGroups.value
+  return fetchedGroups.value.filter((g) => g.name.toLowerCase().includes(needle))
+})
+
+const hasCustomNoisePolicy = computed(
+  () =>
+    muted.value || notifyOnlyIncrease.value || minDeltaPercent.value.trim() !== '' || !aggregateAlerts.value,
+)
 
 const defaultPath = computed(() =>
   protocolChoice.value === PreviewProtocol.Auto ? '' : protocolDefaultPath(protocolChoice.value),
@@ -125,8 +154,18 @@ function resetForm() {
   proxyMode.value = ProxyMode.Auto
   fetchedGroups.value = []
   selectedGroupKeys.value = []
+  groupSearchQuery.value = ''
+  batchThreshold.value = ''
+  batchThresholdError.value = ''
   groupThresholds.value = {}
   thresholdErrors.value = {}
+  remark.value = ''
+  muted.value = false
+  notifyOnlyIncrease.value = false
+  minDeltaPercent.value = ''
+  minDeltaError.value = false
+  aggregateAlerts.value = true
+  showNoiseConfig.value = false
   selectedChannelIds.value = props.channels.filter((c) => c.enabled).map((c) => c.id)
   knownChannelIds.value = new Set(props.channels.map((c) => c.id))
   previewLoading.value = false
@@ -218,6 +257,65 @@ function validateSingleThreshold(key: string) {
     ...thresholdErrors.value,
     [key]: !parsed.valid,
   }
+}
+
+function selectAllFilteredGroups() {
+  const next = new Set(selectedGroupKeys.value)
+  for (const g of filteredGroups.value) {
+    next.add(g.group_key)
+  }
+  selectedGroupKeys.value = Array.from(next)
+  formError.value = ''
+}
+
+function clearSelectedGroups() {
+  selectedGroupKeys.value = []
+  thresholdErrors.value = {}
+  formError.value = ''
+}
+
+function applyBatchThreshold() {
+  const raw = batchThreshold.value.trim()
+  const parsed = parseRatioInputToMicros(raw)
+  if (!raw || !parsed.valid || !parsed.micros) {
+    batchThresholdError.value = t('monitor.addDialog.thresholdInvalidInline')
+    return
+  }
+  batchThresholdError.value = ''
+  const next = { ...groupThresholds.value }
+  const nextErr = { ...thresholdErrors.value }
+  for (const key of selectedGroupKeys.value) {
+    next[key] = raw
+    delete nextErr[key]
+  }
+  groupThresholds.value = next
+  thresholdErrors.value = nextErr
+  formError.value = ''
+}
+
+function clearBatchThresholds() {
+  batchThreshold.value = ''
+  batchThresholdError.value = ''
+  const next = { ...groupThresholds.value }
+  const nextErr = { ...thresholdErrors.value }
+  for (const key of selectedGroupKeys.value) {
+    next[key] = ''
+    delete nextErr[key]
+  }
+  groupThresholds.value = next
+  thresholdErrors.value = nextErr
+  formError.value = ''
+}
+
+function onMinDeltaInput() {
+  if (minDeltaError.value) {
+    minDeltaError.value = !parsePercentInputToBps(minDeltaPercent.value).valid
+  }
+  formError.value = ''
+}
+
+function validateMinDelta() {
+  minDeltaError.value = !parsePercentInputToBps(minDeltaPercent.value).valid
 }
 
 function toggleChannel(id: string) {
@@ -476,6 +574,20 @@ async function submit() {
     return
   }
 
+  const cleanRemark = remark.value.trim()
+  if (Array.from(cleanRemark).length > 64) {
+    formError.value = t('monitor.addDialog.errorRemarkTooLong')
+    return
+  }
+
+  const parsedMinDelta = parsePercentInputToBps(minDeltaPercent.value)
+  minDeltaError.value = !parsedMinDelta.valid
+  if (!parsedMinDelta.valid) {
+    showNoiseConfig.value = true
+    formError.value = t('monitor.addDialog.errorMinDeltaInvalid')
+    return
+  }
+
   const validChannelIds = new Set(props.channels.map((c) => c.id))
   const channelIds = selectedChannelIds.value.filter((id) => validChannelIds.has(id))
 
@@ -489,6 +601,11 @@ async function submit() {
       ...(props.proxyConfigured ? { proxy_mode: proxyMode.value } : {}),
       groups,
       channel_ids: channelIds,
+      ...(cleanRemark ? { remark: cleanRemark } : {}),
+      muted: muted.value,
+      notify_only_increase: notifyOnlyIncrease.value,
+      min_delta_bps: parsedMinDelta.bps,
+      aggregate_alerts: aggregateAlerts.value,
     })
     toast.success(
       t('monitor.addDialog.createdToast', { host: resp.site.host, count: groups.length }, groups.length),
@@ -679,87 +796,304 @@ async function submit() {
         </div>
       </div>
 
-      <!-- Groups Selection + Per-Group Upper Cap -->
+      <!-- Optional Site Remark -->
       <div class="flex flex-col gap-1.5">
-        <span id="rw-add-groups-label" class="text-sm font-semibold text-ink-secondary">
-          {{ t('monitor.addDialog.groupsLabel') }}
-        </span>
+        <div class="flex items-center justify-between gap-2">
+          <label class="text-sm font-semibold text-ink-secondary" for="rw-add-remark">
+            {{ t('monitor.addDialog.remarkLabel') }}
+          </label>
+          <span v-if="remarkCharCount > 0" class="font-mono text-sm text-muted tabular-nums">
+            {{ remarkCharCount }}/64
+          </span>
+        </div>
+        <input
+          id="rw-add-remark"
+          v-model="remark"
+          type="text"
+          maxlength="64"
+          class="input"
+          :placeholder="t('monitor.addDialog.remarkPlaceholder')"
+          autocomplete="off"
+        />
+      </div>
+
+      <!-- Groups Selection + Search + Batch Threshold + Per-Group Upper Cap -->
+      <div class="flex flex-col gap-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span id="rw-add-groups-label" class="text-sm font-semibold text-ink-secondary">
+            {{ t('monitor.addDialog.groupsLabel') }}
+          </span>
+          <span v-if="fetchedGroups.length > 0" class="font-mono text-sm text-muted tabular-nums">
+            {{
+              t('monitor.addDialog.groupsSelectedSummary', {
+                selected: selectedGroupKeys.length,
+                total: fetchedGroups.length,
+              })
+            }}
+          </span>
+        </div>
+
         <div
           v-if="fetchedGroups.length === 0"
           class="rounded-row border border-dashed border-line-strong bg-surface-subtle px-4 py-4 text-center text-sm text-muted"
         >
           {{ t('monitor.addDialog.groupsEmpty') }}
         </div>
-        <div
-          v-else
-          class="flex flex-col gap-2 transition-opacity"
-          :class="{ 'pointer-events-none opacity-55': previewLoading }"
-          role="group"
-          aria-labelledby="rw-add-groups-label"
-        >
-          <div
-            v-for="(g, idx) in fetchedGroups"
-            :key="g.group_key"
-            class="flex flex-col rounded-row border transition-colors"
-            :class="
-              selectedGroupKeys.includes(g.group_key)
-                ? 'border-primary-border bg-primary-tint'
-                : 'border-line bg-surface hover:border-line-strong hover:bg-surface-subtle'
-            "
-          >
-            <label class="flex min-h-10 cursor-pointer items-center gap-3 px-3 py-1.5">
-              <input
-                type="checkbox"
-                class="rw-check"
-                :checked="selectedGroupKeys.includes(g.group_key)"
-                @change="toggleGroup(g.group_key)"
-              />
-              <span class="min-w-0 flex-1 text-sm font-medium break-words text-ink">{{ g.name }}</span>
-              <span
-                class="shrink-0 font-mono text-sm font-semibold tabular-nums"
-                :class="
-                  selectedGroupKeys.includes(g.group_key) ? 'text-primary-active' : 'text-ink-secondary'
-                "
-              >
-                {{ formatRatioMicros(g.ratio_micros) }}
-              </span>
-            </label>
 
-            <!-- Optional upper threshold input when selected (outside checkbox label to avoid click capture) -->
-            <div
-              v-if="selectedGroupKeys.includes(g.group_key)"
-              class="flex flex-wrap items-center gap-2 border-t border-primary-border/60 px-3 py-2 pl-10"
-            >
-              <label
-                :for="`rw-add-threshold-${idx}`"
-                class="text-sm font-medium whitespace-nowrap text-ink-secondary"
-              >
-                {{ t('monitor.addDialog.thresholdLabel') }}
-              </label>
+        <template v-else>
+          <!-- Group Search & Bulk Selection / Threshold Bar -->
+          <div class="flex flex-col gap-2 rounded-row border border-line bg-surface-subtle p-2.5">
+            <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <div class="relative min-w-0 flex-1">
+                <Search
+                  class="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted"
+                  aria-hidden="true"
+                />
+                <input
+                  v-model="groupSearchQuery"
+                  type="search"
+                  class="input min-h-9 pr-8 pl-8 text-sm [&::-webkit-search-cancel-button]:hidden"
+                  :placeholder="t('monitor.addDialog.groupSearchPlaceholder')"
+                  :aria-label="t('monitor.addDialog.groupSearchPlaceholder')"
+                />
+                <button
+                  v-if="groupSearchQuery"
+                  type="button"
+                  class="absolute top-1/2 right-1.5 inline-grid size-6 -translate-y-1/2 cursor-pointer place-items-center rounded text-muted hover:text-ink"
+                  :aria-label="t('monitor.feed.clearSearchAria')"
+                  @click="groupSearchQuery = ''"
+                >
+                  <X class="size-3.5" aria-hidden="true" />
+                </button>
+              </div>
+              <div class="flex shrink-0 flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  class="btn btn-secondary btn-sm"
+                  :disabled="filteredGroups.length === 0"
+                  @click="selectAllFilteredGroups"
+                >
+                  {{ t('monitor.addDialog.selectAllFiltered') }}
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-secondary btn-sm"
+                  :disabled="selectedGroupKeys.length === 0"
+                  @click="clearSelectedGroups"
+                >
+                  {{ t('monitor.addDialog.clearSelection') }}
+                </button>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2 border-t border-line pt-2">
               <div class="inline-flex items-center gap-1.5">
                 <input
-                  :id="`rw-add-threshold-${idx}`"
-                  v-model="groupThresholds[g.group_key]"
+                  v-model="batchThreshold"
                   type="text"
                   inputmode="decimal"
                   autocomplete="off"
                   spellcheck="false"
                   class="input min-h-9 w-28 font-mono text-sm"
-                  :class="{ 'border-danger': thresholdErrors[g.group_key] }"
-                  :aria-invalid="thresholdErrors[g.group_key] ? 'true' : undefined"
-                  :placeholder="t('monitor.addDialog.thresholdPlaceholder')"
-                  @input="onThresholdInput(g.group_key)"
-                  @blur="validateSingleThreshold(g.group_key)"
+                  :class="{ 'border-danger': !!batchThresholdError }"
+                  :placeholder="t('monitor.addDialog.batchThresholdPlaceholder')"
+                  :aria-label="t('monitor.addDialog.batchThresholdAria')"
+                  @input="batchThresholdError = ''"
                 />
                 <span class="font-mono text-sm text-muted" aria-hidden="true">×</span>
               </div>
-              <span v-if="thresholdErrors[g.group_key]" class="text-sm text-danger-ink" role="alert">
-                {{ t('monitor.addDialog.thresholdInvalidInline') }}
-              </span>
-              <span v-else class="text-sm text-muted">
-                {{ t('monitor.addDialog.thresholdOptionalHint') }}
+              <button
+                type="button"
+                class="btn btn-secondary btn-sm"
+                :disabled="selectedGroupKeys.length === 0"
+                @click="applyBatchThreshold"
+              >
+                {{ t('monitor.addDialog.applyBatchThreshold') }}
+              </button>
+              <button
+                type="button"
+                class="btn btn-ghost btn-sm"
+                :disabled="selectedGroupKeys.length === 0"
+                @click="clearBatchThresholds"
+              >
+                {{ t('monitor.addDialog.clearBatchThreshold') }}
+              </button>
+              <span v-if="batchThresholdError" class="w-full text-sm text-danger-ink" role="alert">
+                {{ batchThresholdError }}
               </span>
             </div>
+          </div>
+
+          <div
+            v-if="filteredGroups.length === 0"
+            class="rounded-row border border-dashed border-line-strong bg-surface-subtle px-4 py-4 text-center text-sm text-muted"
+          >
+            {{ t('monitor.addDialog.groupSearchEmpty') }}
+          </div>
+
+          <div
+            v-else
+            class="flex max-h-72 flex-col gap-2 overflow-y-auto overscroll-contain pr-0.5 transition-opacity"
+            :class="{ 'pointer-events-none opacity-55': previewLoading }"
+            role="group"
+            aria-labelledby="rw-add-groups-label"
+          >
+            <div
+              v-for="(g, idx) in filteredGroups"
+              :key="g.group_key"
+              class="flex flex-col rounded-row border transition-colors"
+              :class="
+                selectedGroupKeys.includes(g.group_key)
+                  ? 'border-primary-border bg-primary-tint'
+                  : 'border-line bg-surface hover:border-line-strong hover:bg-surface-subtle'
+              "
+            >
+              <label class="flex min-h-10 cursor-pointer items-center gap-3 px-3 py-1.5">
+                <input
+                  type="checkbox"
+                  class="rw-check"
+                  :checked="selectedGroupKeys.includes(g.group_key)"
+                  @change="toggleGroup(g.group_key)"
+                />
+                <span class="min-w-0 flex-1 text-sm font-medium break-words text-ink">{{ g.name }}</span>
+                <span
+                  class="shrink-0 font-mono text-sm font-semibold tabular-nums"
+                  :class="
+                    selectedGroupKeys.includes(g.group_key) ? 'text-primary-active' : 'text-ink-secondary'
+                  "
+                >
+                  {{ formatRatioMicros(g.ratio_micros) }}
+                </span>
+              </label>
+
+              <!-- Optional upper threshold input when selected (outside checkbox label to avoid click capture) -->
+              <div
+                v-if="selectedGroupKeys.includes(g.group_key)"
+                class="flex flex-wrap items-center gap-2 border-t border-primary-border/60 px-3 py-2 pl-10"
+              >
+                <label
+                  :for="`rw-add-threshold-${idx}`"
+                  class="text-sm font-medium whitespace-nowrap text-ink-secondary"
+                >
+                  {{ t('monitor.addDialog.thresholdLabel') }}
+                </label>
+                <div class="inline-flex items-center gap-1.5">
+                  <input
+                    :id="`rw-add-threshold-${idx}`"
+                    v-model="groupThresholds[g.group_key]"
+                    type="text"
+                    inputmode="decimal"
+                    autocomplete="off"
+                    spellcheck="false"
+                    class="input min-h-9 w-28 font-mono text-sm"
+                    :class="{ 'border-danger': thresholdErrors[g.group_key] }"
+                    :aria-invalid="thresholdErrors[g.group_key] ? 'true' : undefined"
+                    :placeholder="t('monitor.addDialog.thresholdPlaceholder')"
+                    @input="onThresholdInput(g.group_key)"
+                    @blur="validateSingleThreshold(g.group_key)"
+                  />
+                  <span class="font-mono text-sm text-muted" aria-hidden="true">×</span>
+                </div>
+                <span v-if="thresholdErrors[g.group_key]" class="text-sm text-danger-ink" role="alert">
+                  {{ t('monitor.addDialog.thresholdInvalidInline') }}
+                </span>
+                <span v-else class="text-sm text-muted">
+                  {{ t('monitor.addDialog.thresholdOptionalHint') }}
+                </span>
+              </div>
+            </div>
+          </div>
+        </template>
+      </div>
+
+      <!-- Collapsible Alert Noise-Reduction Policy -->
+      <div class="rounded-row border border-line bg-surface-subtle">
+        <button
+          type="button"
+          class="flex w-full cursor-pointer items-center justify-between gap-2 px-3.5 py-2.5 text-left text-sm font-semibold text-ink-secondary hover:text-ink"
+          :aria-expanded="showNoiseConfig"
+          @click="showNoiseConfig = !showNoiseConfig"
+        >
+          <span class="flex min-w-0 flex-wrap items-center gap-2">
+            <span>{{ t('monitor.noisePolicy.sectionToggle') }}</span>
+            <span
+              v-if="hasCustomNoisePolicy"
+              class="inline-flex min-h-6 items-center rounded-badge border border-primary-border bg-primary-soft px-2 text-sm font-semibold text-primary-active"
+            >
+              {{ t('monitor.noisePolicy.customizedBadge') }}
+            </span>
+          </span>
+          <ChevronDown
+            class="size-4 shrink-0 transition-transform"
+            :class="{ 'rotate-180': showNoiseConfig }"
+            aria-hidden="true"
+          />
+        </button>
+
+        <div v-if="showNoiseConfig" class="flex flex-col gap-3 border-t border-line px-3.5 py-3">
+          <label class="flex cursor-pointer items-start justify-between gap-3">
+            <span class="flex flex-col gap-0.5">
+              <span class="text-sm font-semibold text-ink">{{ t('monitor.noisePolicy.mutedLabel') }}</span>
+              <span class="text-sm text-muted">{{ t('monitor.noisePolicy.mutedHint') }}</span>
+            </span>
+            <input v-model="muted" type="checkbox" role="switch" class="rw-switch mt-0.5" />
+          </label>
+
+          <label class="flex cursor-pointer items-start justify-between gap-3">
+            <span class="flex flex-col gap-0.5">
+              <span class="text-sm font-semibold text-ink">
+                {{ t('monitor.noisePolicy.onlyIncreaseLabel') }}
+              </span>
+              <span class="text-sm text-muted">{{ t('monitor.noisePolicy.onlyIncreaseHint') }}</span>
+            </span>
+            <input v-model="notifyOnlyIncrease" type="checkbox" role="switch" class="rw-switch mt-0.5" />
+          </label>
+
+          <div class="flex flex-col gap-1.5">
+            <label class="text-sm font-semibold text-ink" for="rw-add-min-delta">
+              {{ t('monitor.noisePolicy.minDeltaLabel') }}
+            </label>
+            <div class="flex flex-wrap items-center gap-2">
+              <div class="inline-flex items-center gap-1.5">
+                <input
+                  id="rw-add-min-delta"
+                  v-model="minDeltaPercent"
+                  type="text"
+                  inputmode="decimal"
+                  autocomplete="off"
+                  spellcheck="false"
+                  class="input min-h-9 w-28 font-mono text-sm"
+                  :class="{ 'border-danger': minDeltaError }"
+                  :aria-invalid="minDeltaError ? 'true' : undefined"
+                  :placeholder="t('monitor.noisePolicy.minDeltaPlaceholder')"
+                  @input="onMinDeltaInput"
+                  @blur="validateMinDelta"
+                />
+                <span class="font-mono text-sm text-muted" aria-hidden="true">%</span>
+              </div>
+              <span v-if="minDeltaError" class="text-sm text-danger-ink" role="alert">
+                {{ t('monitor.noisePolicy.minDeltaError') }}
+              </span>
+              <span v-else class="text-sm text-muted">
+                {{ t('monitor.noisePolicy.minDeltaHint') }}
+              </span>
+            </div>
+          </div>
+
+          <label class="flex cursor-pointer items-start justify-between gap-3">
+            <span class="flex flex-col gap-0.5">
+              <span class="text-sm font-semibold text-ink">
+                {{ t('monitor.noisePolicy.aggregateLabel') }}
+              </span>
+              <span class="text-sm text-muted">{{ t('monitor.noisePolicy.aggregateHint') }}</span>
+            </span>
+            <input v-model="aggregateAlerts" type="checkbox" role="switch" class="rw-switch mt-0.5" />
+          </label>
+
+          <div
+            class="rounded-lg border border-primary-border bg-primary-tint px-3 py-2 text-sm text-primary-active"
+          >
+            {{ t('monitor.noisePolicy.bypassNotice') }}
           </div>
         </div>
       </div>

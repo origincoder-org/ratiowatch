@@ -9,6 +9,47 @@ const RATIO_INPUT_RE = /^(\d+)(?:\.(\d{1,6}))?$/
 export const MAX_RATIO_MICROS = 10_000 * 1_000_000
 const MAX_RATIO_MICROS_BIG = BigInt(MAX_RATIO_MICROS)
 
+// Minimum delta threshold bounds matching backend min_delta_bps (0..100000 bps = 0%..1000%)
+// (最小波动幅度门槛边界，与后端 min_delta_bps 0..100000 万分比即 0%..1000% 对齐)
+export const MAX_MIN_DELTA_BPS = 100_000
+const MAX_MIN_DELTA_BPS_BIG = BigInt(MAX_MIN_DELTA_BPS)
+const PERCENT_INPUT_RE = /^(\d+)(?:\.(\d{1,2}))?$/
+
+export interface ParsedPercentBps {
+  valid: boolean
+  bps: number
+}
+
+// Parse a decimal percentage string (e.g. "5" -> 500 bps, "0.5" -> 50 bps) into integer bps without floats.
+// Empty string or "0" resolves to { valid: true, bps: 0 }; valid range is [0, MAX_MIN_DELTA_BPS].
+// (纯整数解析百分比字符串为万分比 bps，禁用浮点；空串或 0 表示不过滤，合法范围 [0, 100000])
+export function parsePercentInputToBps(input: string): ParsedPercentBps {
+  const trimmed = input.trim()
+  if (trimmed === '') return { valid: true, bps: 0 }
+  const m = PERCENT_INPUT_RE.exec(trimmed)
+  if (!m) return { valid: false, bps: 0 }
+  const whole = BigInt(m[1]!)
+  const frac = BigInt((m[2] ?? '').padEnd(2, '0'))
+  const total = whole * BPS_SCALE + frac
+  if (total < 0n || total > MAX_MIN_DELTA_BPS_BIG) {
+    return { valid: false, bps: 0 }
+  }
+  return { valid: true, bps: Number(total) }
+}
+
+// Format non-negative integer bps as plain percentage string for form inputs (0 returns empty string)
+// (将非负万分比格式化为不含 % 的表单输入回显串，0 返回空串)
+export function formatPercentInputFromBps(bps: number): string {
+  if (!Number.isFinite(bps) || bps <= 0) return ''
+  const raw = BigInt(Math.trunc(bps))
+  if (raw <= 0n) return ''
+  const whole = raw / BPS_SCALE
+  const rem = raw % BPS_SCALE
+  if (rem === 0n) return whole.toString()
+  const frac = rem.toString().padStart(2, '0').replace(/0+$/, '')
+  return `${whole.toString()}.${frac}`
+}
+
 export type DeltaFormatStyle = 'sign' | 'arrow'
 
 export interface ParsedRatioInput {
