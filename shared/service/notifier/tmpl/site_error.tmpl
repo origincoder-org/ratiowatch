@@ -3,6 +3,9 @@
 
 **监控目标**
 - 站点：`{{raw .SiteHost}}`（{{raw (proto .Protocol)}}）
+{{- if .SiteRemark}}
+- 备注：{{raw .SiteRemark}}
+{{- end}}
 {{- if .RatioPath}}
 - 采样路径：`{{raw .RatioPath}}`
 {{- end}}

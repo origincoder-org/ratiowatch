@@ -32,7 +32,7 @@ type (
 		DispatchKey  string                `gorm:"uniqueIndex;not null;comment:投递幂等去重键"`
 		AlertEventId *string               `gorm:"index;comment:关联告警事件ID，测试消息为空"`
 		ChannelId    string                `gorm:"index;not null;comment:报警渠道ID"`
-		ChannelKind  domain.ChannelKind    `gorm:"not null;comment:渠道类型 10 企微 / 20 钉钉 / 30 Telegram"`
+		ChannelKind  domain.ChannelKind    `gorm:"not null;comment:渠道类型 10 企微 / 20 钉钉 / 30 Telegram / 40 飞书 / 50 Webhook"`
 		IsTest       bool                  `gorm:"default:false;not null;comment:是否为渠道测试消息"`
 		Status       domain.DeliveryStatus `gorm:"not null;comment:投递状态 10 待发 / 20 已发 / 30 失败 / 40 已跳过"`
 		Attempts     int                   `gorm:"default:0;not null;comment:尝试投递次数"`

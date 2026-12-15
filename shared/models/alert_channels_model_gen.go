@@ -29,7 +29,7 @@ type (
 		Id            string             `gorm:"primaryKey;default:uuid_generate_v4();comment:报警渠道ID"`
 		UserId        string             `gorm:"index;default:'';not null;comment:所属用户ID"`
 		ChannelKey    string             `gorm:"uniqueIndex;not null;comment:渠道唯一键 user_id|kind|lower(name)"`
-		Kind          domain.ChannelKind `gorm:"not null;comment:渠道类型 10 企微 / 20 钉钉 / 30 Telegram"`
+		Kind          domain.ChannelKind `gorm:"not null;comment:渠道类型 10 企微 / 20 钉钉 / 30 Telegram / 40 飞书 / 50 Webhook"`
 		Name          string             `gorm:"not null;comment:渠道显示名称"`
 		ConfigCipher  []byte             `gorm:"not null;comment:cryptox 加密后的渠道配置密文"`
 		MaskedTarget  string             `gorm:"default:'';not null;comment:脱敏后的目标摘要"`

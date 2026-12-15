@@ -214,11 +214,17 @@ const (
 	ChannelKindWecom    ChannelKind = 10 // WeCom group robot webhook (企业微信机器人)
 	ChannelKindDingTalk ChannelKind = 20 // DingTalk group robot webhook (钉钉机器人)
 	ChannelKindTelegram ChannelKind = 30 // Telegram bot API (Telegram 机器人)
+	ChannelKindFeishu   ChannelKind = 40 // Feishu / Lark group robot webhook (飞书机器人)
+	ChannelKindWebhook  ChannelKind = 50 // Generic JSON webhook with optional HMAC-SHA256 signature (通用 JSON Webhook)
 )
 
 // Valid reports whether the channel kind is supported (判断报警渠道类型是否有效)
 func (k ChannelKind) Valid() bool {
-	return k == ChannelKindWecom || k == ChannelKindDingTalk || k == ChannelKindTelegram
+	return k == ChannelKindWecom ||
+		k == ChannelKindDingTalk ||
+		k == ChannelKindTelegram ||
+		k == ChannelKindFeishu ||
+		k == ChannelKindWebhook
 }
 
 // String returns the stable API name (返回对外稳定渠道类型名)
@@ -230,6 +236,10 @@ func (k ChannelKind) String() string {
 		return "dingtalk"
 	case ChannelKindTelegram:
 		return "telegram"
+	case ChannelKindFeishu:
+		return "feishu"
+	case ChannelKindWebhook:
+		return "webhook"
 	default:
 		return "unknown"
 	}
@@ -244,6 +254,10 @@ func ParseChannelKind(s string) (ChannelKind, bool) {
 		return ChannelKindDingTalk, true
 	case ChannelKindTelegram.String():
 		return ChannelKindTelegram, true
+	case ChannelKindFeishu.String():
+		return ChannelKindFeishu, true
+	case ChannelKindWebhook.String():
+		return ChannelKindWebhook, true
 	default:
 		return 0, false
 	}
@@ -566,6 +580,12 @@ func NewAPIGroupKey(name string) string {
 	return "name:" + name
 }
 
+const (
+	// MaxMinDeltaBps caps the per-site minimum ratio delta alert threshold at 1000% (100_000 bps)
+	// (单站最小波动幅度告警门槛上限 1000%，即 100_000 万分比)
+	MaxMinDeltaBps int64 = 100_000
+)
+
 // NormalizeThresholdMicros validates an optional upper alert threshold in micro-units:
 // nil or 0 clears/disables the threshold; negative values or values exceeding MaxRatioMicros are rejected
 // (校验可选分组上限微倍率阈值：nil 或 0 表示不启用/清空，负值或超过 MaxRatioMicros 一律拒绝)
@@ -578,4 +598,13 @@ func NormalizeThresholdMicros(raw *int64) (*int64, bool) {
 	}
 	v := *raw
 	return &v, true
+}
+
+// NormalizeMinDeltaBps validates a site's minimum delta_bps noise filter threshold in [0, MaxMinDeltaBps]
+// (校验站点最小波动幅度门槛：0 表示不过滤，有效范围为 0..100000 万分比，越界拒绝)
+func NormalizeMinDeltaBps(raw int64) (int64, bool) {
+	if raw < 0 || raw > MaxMinDeltaBps {
+		return 0, false
+	}
+	return raw, true
 }

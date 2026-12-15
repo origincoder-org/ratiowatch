@@ -218,14 +218,18 @@ export function formatDirectionDelta(deltaBps: number, direction: RatioDirection
 export const ChannelKind = {
   Wecom: 'wecom',
   DingTalk: 'dingtalk',
+  Feishu: 'feishu',
   Telegram: 'telegram',
+  Webhook: 'webhook',
 } as const
 export type ChannelKind = (typeof ChannelKind)[keyof typeof ChannelKind]
 
 export const CHANNEL_KIND_LIST: readonly ChannelKind[] = [
   ChannelKind.Wecom,
   ChannelKind.DingTalk,
+  ChannelKind.Feishu,
   ChannelKind.Telegram,
+  ChannelKind.Webhook,
 ]
 
 export function channelKindLabel(kind: string): string {
@@ -234,8 +238,12 @@ export function channelKindLabel(kind: string): string {
       return t('config.monitor.channelKind.wecom')
     case ChannelKind.DingTalk:
       return t('config.monitor.channelKind.dingtalk')
+    case ChannelKind.Feishu:
+      return t('config.monitor.channelKind.feishu')
     case ChannelKind.Telegram:
       return t('config.monitor.channelKind.telegram')
+    case ChannelKind.Webhook:
+      return t('config.monitor.channelKind.webhook')
     default:
       return t('config.monitor.channelKind.unknown')
   }
@@ -247,8 +255,12 @@ export function channelKindTone(kind: string): string {
       return 'border-success-border bg-success-soft text-success-ink'
     case ChannelKind.DingTalk:
       return 'border-primary-border bg-primary-soft text-primary-active'
+    case ChannelKind.Feishu:
+      return 'border-info-border bg-info-soft text-info-ink'
     case ChannelKind.Telegram:
       return 'border-info-border bg-info-soft text-info-ink'
+    case ChannelKind.Webhook:
+      return 'border-warning-border bg-warning-soft text-warning-ink'
     default:
       return 'border-neutral-border bg-neutral-soft text-neutral-ink'
   }
@@ -259,6 +271,8 @@ export const RatioFilter = {
   Changed: 'changed',
   Up: 'up',
   Down: 'down',
+  Exceeded: 'exceeded',
+  Missing: 'missing',
   All: 'all',
 } as const
 export type RatioFilter = (typeof RatioFilter)[keyof typeof RatioFilter]
@@ -267,6 +281,8 @@ export const RATIO_FILTER_LIST: readonly RatioFilter[] = [
   RatioFilter.Changed,
   RatioFilter.Up,
   RatioFilter.Down,
+  RatioFilter.Exceeded,
+  RatioFilter.Missing,
   RatioFilter.All,
 ]
 
@@ -278,7 +294,179 @@ export function ratioFilterLabel(filter: RatioFilter): string {
       return t('config.monitor.ratioFilter.up')
     case RatioFilter.Down:
       return t('config.monitor.ratioFilter.down')
+    case RatioFilter.Exceeded:
+      return t('config.monitor.ratioFilter.exceeded')
+    case RatioFilter.Missing:
+      return t('config.monitor.ratioFilter.missing')
     case RatioFilter.All:
       return t('config.monitor.ratioFilter.all')
+  }
+}
+
+// Server-side sort fields for GET /api/ratios/today (今日倍率表服务端排序字段枚举)
+export const RatioSortBy = {
+  Default: 'default',
+  Site: 'site',
+  Group: 'group',
+  TodayRatio: 'today_ratio',
+  DeltaBps: 'delta_bps',
+  UpdatedAt: 'updated_at',
+} as const
+export type RatioSortBy = (typeof RatioSortBy)[keyof typeof RatioSortBy]
+
+export const RATIO_SORT_BY_LIST: readonly RatioSortBy[] = [
+  RatioSortBy.Default,
+  RatioSortBy.Site,
+  RatioSortBy.Group,
+  RatioSortBy.TodayRatio,
+  RatioSortBy.DeltaBps,
+  RatioSortBy.UpdatedAt,
+]
+
+export function ratioSortByLabel(sortBy: RatioSortBy): string {
+  switch (sortBy) {
+    case RatioSortBy.Default:
+      return t('config.monitor.sortBy.default')
+    case RatioSortBy.Site:
+      return t('config.monitor.sortBy.site')
+    case RatioSortBy.Group:
+      return t('config.monitor.sortBy.group')
+    case RatioSortBy.TodayRatio:
+      return t('config.monitor.sortBy.todayRatio')
+    case RatioSortBy.DeltaBps:
+      return t('config.monitor.sortBy.deltaBps')
+    case RatioSortBy.UpdatedAt:
+      return t('config.monitor.sortBy.updatedAt')
+  }
+}
+
+export const SortDir = {
+  Asc: 'asc',
+  Desc: 'desc',
+} as const
+export type SortDir = (typeof SortDir)[keyof typeof SortDir]
+
+// Alert event kinds for GET /api/alerts (告警事件类型枚举)
+export const AlertKind = {
+  All: 'all',
+  RatioChanged: 'ratio_changed',
+  ThresholdExceeded: 'threshold_exceeded',
+  GroupRenamed: 'group_renamed',
+  GroupMissing: 'group_missing',
+  SiteError: 'site_error',
+} as const
+export type AlertKind = (typeof AlertKind)[keyof typeof AlertKind]
+
+export const ALERT_KIND_FILTER_LIST: readonly AlertKind[] = [
+  AlertKind.All,
+  AlertKind.RatioChanged,
+  AlertKind.ThresholdExceeded,
+  AlertKind.GroupRenamed,
+  AlertKind.GroupMissing,
+  AlertKind.SiteError,
+]
+
+export function alertKindLabel(kind: string): string {
+  switch (kind) {
+    case AlertKind.All:
+      return t('config.monitor.alertKind.all')
+    case AlertKind.RatioChanged:
+      return t('config.monitor.alertKind.ratioChanged')
+    case AlertKind.ThresholdExceeded:
+      return t('config.monitor.alertKind.thresholdExceeded')
+    case AlertKind.GroupRenamed:
+      return t('config.monitor.alertKind.groupRenamed')
+    case AlertKind.GroupMissing:
+      return t('config.monitor.alertKind.groupMissing')
+    case AlertKind.SiteError:
+      return t('config.monitor.alertKind.siteError')
+    default:
+      return t('config.monitor.alertKind.unknown')
+  }
+}
+
+export function alertKindTone(kind: string): string {
+  switch (kind) {
+    case AlertKind.ThresholdExceeded:
+    case AlertKind.GroupMissing:
+    case AlertKind.SiteError:
+      return 'border-danger-border bg-danger-soft text-danger-ink'
+    case AlertKind.GroupRenamed:
+      return 'border-warning-border bg-warning-soft text-warning-ink'
+    case AlertKind.RatioChanged:
+      return 'border-primary-border bg-primary-soft text-primary-active'
+    default:
+      return 'border-neutral-border bg-neutral-soft text-neutral-ink'
+  }
+}
+
+// Alert delivery statuses for GET /api/alerts & ChannelItem.last_delivery_status (告警投递状态枚举)
+export const DeliveryStatus = {
+  All: 'all',
+  Pending: 'pending',
+  Sent: 'sent',
+  Failed: 'failed',
+  Skipped: 'skipped',
+} as const
+export type DeliveryStatus = (typeof DeliveryStatus)[keyof typeof DeliveryStatus]
+
+export const DELIVERY_STATUS_FILTER_LIST: readonly DeliveryStatus[] = [
+  DeliveryStatus.All,
+  DeliveryStatus.Sent,
+  DeliveryStatus.Failed,
+  DeliveryStatus.Pending,
+  DeliveryStatus.Skipped,
+]
+
+export function deliveryStatusLabel(status: string): string {
+  switch (status) {
+    case DeliveryStatus.All:
+      return t('config.monitor.deliveryStatus.all')
+    case DeliveryStatus.Pending:
+      return t('config.monitor.deliveryStatus.pending')
+    case DeliveryStatus.Sent:
+      return t('config.monitor.deliveryStatus.sent')
+    case DeliveryStatus.Failed:
+      return t('config.monitor.deliveryStatus.failed')
+    case DeliveryStatus.Skipped:
+      return t('config.monitor.deliveryStatus.skipped')
+    default:
+      return t('config.monitor.deliveryStatus.unknown')
+  }
+}
+
+export function deliveryStatusTone(status: string): string {
+  switch (status) {
+    case DeliveryStatus.Sent:
+      return 'border-success-border bg-success-soft text-success-ink'
+    case DeliveryStatus.Failed:
+      return 'border-danger-border bg-danger-soft text-danger-ink'
+    case DeliveryStatus.Pending:
+      return 'border-primary-border bg-primary-soft text-primary-active'
+    case DeliveryStatus.Skipped:
+      return 'border-warning-border bg-warning-soft text-warning-ink'
+    default:
+      return 'border-neutral-border bg-neutral-soft text-neutral-ink'
+  }
+}
+
+// Probe trigger sources for GET /api/follows/:id/probes (探测日志触发来源枚举)
+export const ProbeTriggerSource = {
+  Schedule: 'schedule',
+  Manual: 'manual',
+  Create: 'create',
+} as const
+export type ProbeTriggerSource = (typeof ProbeTriggerSource)[keyof typeof ProbeTriggerSource]
+
+export function probeTriggerLabel(source: string): string {
+  switch (source) {
+    case ProbeTriggerSource.Schedule:
+      return t('config.monitor.probeTrigger.schedule')
+    case ProbeTriggerSource.Manual:
+      return t('config.monitor.probeTrigger.manual')
+    case ProbeTriggerSource.Create:
+      return t('config.monitor.probeTrigger.create')
+    default:
+      return t('config.monitor.probeTrigger.unknown')
   }
 }

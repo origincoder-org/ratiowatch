@@ -1,0 +1,56 @@
+syntax = "v1"
+
+type (
+	// 查询告警历史列表请求
+	ListAlertsReq {
+		SiteId         string `form:"site_id,optional" validate:"omitempty,max=64"`                                                                  // 可选按站点 ID 过滤
+		Kind           string `form:"kind,default=all" validate:"oneof=all ratio_changed group_missing threshold_exceeded group_renamed site_error"` // 可选按告警类型过滤
+		DeliveryStatus string `form:"delivery_status,default=all" validate:"oneof=all pending sent failed skipped"`                                  // 可选按投递状态过滤
+		Page           int    `form:"page,default=1" validate:"min=1"`                                                                               // 页码（从 1 开始，默认 1）
+		PageSize       int    `form:"page_size,default=20" validate:"min=1,max=100"`                                                                 // 每页条数（默认 20，最大 100）
+	}
+
+	// 单条告警投递明细
+	AlertDeliveryItem {
+		Id             string `json:"id"`              // 投递记录 ID
+		ChannelId      string `json:"channel_id"`      // 报警渠道 ID
+		ChannelKind    string `json:"channel_kind"`    // 渠道类型（wecom / dingtalk / telegram / feishu / webhook）
+		ChannelName    string `json:"channel_name"`    // 渠道名称（已软删渠道仍回显历史名）
+		MaskedTarget   string `json:"masked_target"`   // 脱敏后的推送目标摘要
+		ChannelDeleted bool   `json:"channel_deleted"` // 渠道是否已软删
+		Status         string `json:"status"`          // 投递状态（pending / sent / failed / skipped）
+		Attempts       int    `json:"attempts"`        // 尝试投递次数
+		SentAt         int64  `json:"sent_at"`         // 投递成功时间（Unix 秒，0 表示未发送）
+		LastError      string `json:"last_error"`      // 失败或跳过脱敏原因摘要
+		CreatedAt      int64  `json:"created_at"`      // 记录创建时间（Unix 秒）
+	}
+
+	// 单条告警历史事件
+	AlertEventItem {
+		Id                   string              `json:"id"`                     // 告警事件 ID
+		SiteId               string              `json:"site_id"`                // 所属监控站点 ID
+		SiteHost             string              `json:"site_host"`              // 所属站点域名
+		SiteRemark           string              `json:"site_remark"`            // 所属站点备注名
+		SiteProtocol         string              `json:"site_protocol"`          // 所属站点协议（sub2api / newapi）
+		BizDate              string              `json:"biz_date"`               // 北京时间业务日（YYYY-MM-DD）
+		GroupKey             string              `json:"group_key"`              // 分组绑定键
+		Kind                 string              `json:"kind"`                   // 告警类型（ratio_changed / group_missing / threshold_exceeded / group_renamed / site_error）
+		GroupName            string              `json:"group_name"`             // 触发时分组名
+		PreviousName         string              `json:"previous_name"`          // 原分组名（改名告警有效）
+		BaselineRatioMicros  int64               `json:"baseline_ratio_micros"`  // 对比基线微倍率
+		TodayRatioMicros     int64               `json:"today_ratio_micros"`     // 触发时最新微倍率
+		ThresholdRatioMicros int64               `json:"threshold_ratio_micros"` // 触发超限告警当时生效的上限微倍率（0 表示无）
+		DeltaBps             int64               `json:"delta_bps"`              // 涨跌幅万分比
+		HasYesterdayBaseline bool                `json:"has_yesterday_baseline"` // 是否命中昨日基线
+		TriggeredAt          int64               `json:"triggered_at"`           // 告警触发时间（Unix 秒）
+		Deliveries           []AlertDeliveryItem `json:"deliveries"`             // 关联的各渠道投递记录列表
+	}
+
+	// 查询告警历史列表响应
+	ListAlertsResp {
+		Items    []AlertEventItem `json:"items"`     // 告警事件列表
+		Total    int64            `json:"total"`     // 命中的总条数
+		Page     int              `json:"page"`      // 当前页码
+		PageSize int              `json:"page_size"` // 每页条数
+	}
+)

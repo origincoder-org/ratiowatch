@@ -32,7 +32,7 @@ type (
 		SiteId               string           `gorm:"index;not null;comment:所属监控站点ID"`
 		BizDate              string           `gorm:"index;not null;comment:北京时间业务日 YYYY-MM-DD"`
 		GroupKey             string           `gorm:"not null;comment:分组绑定键"`
-		Kind                 domain.AlertKind `gorm:"not null;comment:告警类型 10 倍率变化 / 20 分组消失 / 30 超过上限 / 40 分组改名"`
+		Kind                 domain.AlertKind `gorm:"not null;comment:告警类型 10 倍率变化 / 20 分组消失 / 30 超过上限 / 40 分组改名 / 50 站点异常"`
 		GroupName            string           `gorm:"not null;comment:触发时分组名"`
 		PreviousName         string           `gorm:"default:'';not null;comment:原分组名"`
 		BaselineRatioMicros  int64            `gorm:"default:0;not null;comment:对比基线微倍率"`

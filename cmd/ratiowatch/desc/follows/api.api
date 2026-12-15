@@ -22,23 +22,28 @@ type (
 
 	// 关注站点详情项
 	FollowedSiteItem {
-		Id             string               `json:"id"`              // 关注站点 ID
-		Host           string               `json:"host"`            // 站点域名
-		Protocol       string               `json:"protocol"`        // 站点协议（sub2api / newapi）
-		RatioPath      string               `json:"ratio_path"`      // 生效的倍率接口路径
-		IsCustomPath   bool                 `json:"is_custom_path"`  // 是否自定义路径
-		ProxyMode      string               `json:"proxy_mode"`      // 单站出站代理模式（auto / proxy / direct）
-		Status         string               `json:"status"`          // 站点探测状态（active / error）
-		FailStreak     int                  `json:"fail_streak"`     // 连续探测失败次数
-		LastOkAt       int64                `json:"last_ok_at"`      // 最近一次探测成功时间（Unix 秒，0 表示暂无）
-		LastProbeAt    int64                `json:"last_probe_at"`   // 最近一次探测时间（Unix 秒，0 表示暂无）
-		LastError      string               `json:"last_error"`      // 最近一次脱敏错误摘要
-		ChannelIds     []string             `json:"channel_ids"`     // 绑定的报警渠道 ID 列表
-		FollowedGroups []FollowedGroupBrief `json:"followed_groups"` // 已关注的分组摘要列表
-		LatestGroups   []PreviewGroupItem   `json:"latest_groups"`   // 最近一次采集到的全部分组快照
-		RepDeltaBps    int64                `json:"rep_delta_bps"`   // 站点今日代表涨跌幅万分比
-		RepDirection   string               `json:"rep_direction"`   // 站点今日代表涨跌方向（up / down / flat）
-		MissingCount   int                  `json:"missing_count"`   // 缺失态关注分组数量
+		Id                 string               `json:"id"`                   // 关注站点 ID
+		Host               string               `json:"host"`                 // 站点域名
+		Protocol           string               `json:"protocol"`             // 站点协议（sub2api / newapi）
+		RatioPath          string               `json:"ratio_path"`           // 生效的倍率接口路径
+		IsCustomPath       bool                 `json:"is_custom_path"`       // 是否自定义路径
+		ProxyMode          string               `json:"proxy_mode"`           // 单站出站代理模式（auto / proxy / direct）
+		Status             string               `json:"status"`               // 站点探测状态（active / error）
+		FailStreak         int                  `json:"fail_streak"`          // 连续探测失败次数
+		LastOkAt           int64                `json:"last_ok_at"`           // 最近一次探测成功时间（Unix 秒，0 表示暂无）
+		LastProbeAt        int64                `json:"last_probe_at"`        // 最近一次探测时间（Unix 秒，0 表示暂无）
+		LastError          string               `json:"last_error"`           // 最近一次脱敏错误摘要
+		ChannelIds         []string             `json:"channel_ids"`          // 绑定的报警渠道 ID 列表
+		FollowedGroups     []FollowedGroupBrief `json:"followed_groups"`      // 已关注的分组摘要列表
+		LatestGroups       []PreviewGroupItem   `json:"latest_groups"`        // 最近一次采集到的全部分组快照
+		RepDeltaBps        int64                `json:"rep_delta_bps"`        // 站点今日代表涨跌幅万分比
+		RepDirection       string               `json:"rep_direction"`        // 站点今日代表涨跌方向（up / down / flat）
+		MissingCount       int                  `json:"missing_count"`        // 缺失态关注分组数量
+		Remark             string               `json:"remark"`               // 站点备注名（选填，最多 64 字符）
+		Muted              bool                 `json:"muted"`                // 站点静音开关（开启后事件仍落库但不外发）
+		NotifyOnlyIncrease bool                 `json:"notify_only_increase"` // 仅涨价通知开关
+		MinDeltaBps        int64                `json:"min_delta_bps"`        // 最小波动幅度门槛（万分比，0 表示不过滤）
+		AggregateAlerts    bool                 `json:"aggregate_alerts"`     // 单站同轮多条告警聚合推送开关
 	}
 
 	// 查询关注站点清单响应
@@ -59,22 +64,32 @@ type (
 
 	// 新建或复活关注站点请求
 	CreateFollowReq {
-		Host       string             `json:"host" validate:"required,max=512"`                   // 站点域名或完整网址
-		Protocol   string             `json:"protocol" validate:"required,max=32"`                // 站点协议（sub2api / newapi）
-		RatioPath  string             `json:"ratio_path,optional" validate:"max=255"`             // 可选自定义倍率接口相对路径
-		ProxyMode  string             `json:"proxy_mode,optional" validate:"max=16"`              // 可选出站代理访问方式（auto / proxy / direct）
-		Groups     []FollowGroupInput `json:"groups" validate:"required,min=1,dive"`              // 勾选关注的分组列表
-		ChannelIds []string           `json:"channel_ids,optional" validate:"max=50,dive,max=64"` // 勾选绑定的报警渠道 ID 列表
+		Host               string             `json:"host" validate:"required,max=512"`                             // 站点域名或完整网址
+		Protocol           string             `json:"protocol" validate:"required,max=32"`                          // 站点协议（sub2api / newapi）
+		RatioPath          string             `json:"ratio_path,optional" validate:"max=255"`                       // 可选自定义倍率接口相对路径
+		ProxyMode          string             `json:"proxy_mode,optional" validate:"max=16"`                        // 可选出站代理访问方式（auto / proxy / direct）
+		Groups             []FollowGroupInput `json:"groups" validate:"required,min=1,dive"`                        // 勾选关注的分组列表
+		ChannelIds         []string           `json:"channel_ids,optional" validate:"max=50,dive,max=64"`           // 勾选绑定的报警渠道 ID 列表
+		Remark             string             `json:"remark,optional" validate:"max=64"`                            // 可选站点备注名（trim 后最多 64 字符）
+		Muted              *bool              `json:"muted,optional"`                                               // 可选站点静音开关（省略默认 false）
+		NotifyOnlyIncrease *bool              `json:"notify_only_increase,optional"`                                // 可选仅涨价通知开关（省略默认 false）
+		MinDeltaBps        *int64             `json:"min_delta_bps,optional" validate:"omitempty,min=0,max=100000"` // 可选最小波动门槛万分比（0..100000，省略默认 0）
+		AggregateAlerts    *bool              `json:"aggregate_alerts,optional"`                                    // 可选单站同轮聚合推送开关（省略默认 true）
 	}
 
 	// 更新关注站点请求
 	UpdateFollowReq {
-		Id             string   `path:"id" validate:"required,max=64"`                      // 关注站点 ID
-		Protocol       *string  `json:"protocol,optional" validate:"omitempty,max=32"`      // 可选更新站点协议（sub2api / newapi）
-		RatioPath      *string  `json:"ratio_path,optional" validate:"omitempty,max=255"`   // 可选更新倍率接口路径（传空串恢复默认）
-		ProxyMode      *string  `json:"proxy_mode,optional" validate:"omitempty,max=16"`    // 可选更新出站代理访问方式（auto / proxy / direct）
-		ChannelIds     []string `json:"channel_ids,optional" validate:"max=50,dive,max=64"` // 可选更新绑定报警渠道 ID 列表
-		UpdateChannels bool     `json:"update_channels,optional"`                           // 是否覆盖更新绑定渠道（允许清空）
+		Id                 string   `path:"id" validate:"required,max=64"`                                // 关注站点 ID
+		Protocol           *string  `json:"protocol,optional" validate:"omitempty,max=32"`                // 可选更新站点协议（sub2api / newapi）
+		RatioPath          *string  `json:"ratio_path,optional" validate:"omitempty,max=255"`             // 可选更新倍率接口路径（传空串恢复默认）
+		ProxyMode          *string  `json:"proxy_mode,optional" validate:"omitempty,max=16"`              // 可选更新出站代理访问方式（auto / proxy / direct）
+		ChannelIds         []string `json:"channel_ids,optional" validate:"max=50,dive,max=64"`           // 可选更新绑定报警渠道 ID 列表
+		UpdateChannels     bool     `json:"update_channels,optional"`                                     // 是否覆盖更新绑定渠道（允许清空）
+		Remark             *string  `json:"remark,optional" validate:"omitempty,max=64"`                  // 可选更新站点备注名（trim 后最多 64 字符）
+		Muted              *bool    `json:"muted,optional"`                                               // 可选更新站点静音开关
+		NotifyOnlyIncrease *bool    `json:"notify_only_increase,optional"`                                // 可选更新仅涨价通知开关
+		MinDeltaBps        *int64   `json:"min_delta_bps,optional" validate:"omitempty,min=0,max=100000"` // 可选更新最小波动门槛万分比（0..100000）
+		AggregateAlerts    *bool    `json:"aggregate_alerts,optional"`                                    // 可选更新单站同轮聚合推送开关
 	}
 
 	// 取消关注站点请求
@@ -117,5 +132,37 @@ type (
 		GroupCount      int              `json:"group_count"`      // 本次采集到的分组总数
 		AlertsTriggered int              `json:"alerts_triggered"` // 本次新触发的告警条数
 		ProbedAt        int64            `json:"probed_at"`        // 本次探测完成时间（Unix 秒）
+	}
+
+	// 查询单站探测日志请求
+	ListFollowProbesReq {
+		Id       string `path:"id" validate:"required,max=64"`                       // 关注站点 ID
+		Success  string `form:"success,default=all" validate:"oneof=all true false"` // 探测结果筛选（all 全部 / true 成功 / false 失败）
+		Page     int    `form:"page,default=1" validate:"min=1"`                     // 页码（从 1 开始，默认 1）
+		PageSize int    `form:"page_size,default=20" validate:"min=1,max=100"`       // 每页条数（默认 20，最大 100）
+	}
+
+	// 单条探测日志明细
+	ProbeLogItem {
+		Id            string `json:"id"`             // 探测日志 ID
+		SiteId        string `json:"site_id"`        // 所属关注站点 ID
+		TriggerSource string `json:"trigger_source"` // 触发来源（schedule / manual / create）
+		HttpStatus    int    `json:"http_status"`    // 上游 HTTP 状态码
+		Success       bool   `json:"success"`        // 探测是否成功
+		GroupCount    int    `json:"group_count"`    // 解析到的分组总数
+		DurationMs    int64  `json:"duration_ms"`    // 探测耗时（毫秒）
+		ErrorMessage  string `json:"error_message"`  // 失败原因脱敏摘要
+		CreatedAt     int64  `json:"created_at"`     // 探测记录时间（Unix 秒）
+	}
+
+	// 查询单站探测日志响应
+	ListFollowProbesResp {
+		SiteId     string         `json:"site_id"`     // 所属关注站点 ID
+		SiteHost   string         `json:"site_host"`   // 所属站点域名
+		SiteRemark string         `json:"site_remark"` // 所属站点备注名
+		Items      []ProbeLogItem `json:"items"`       // 探测日志列表
+		Total      int64          `json:"total"`       // 命中的总条数
+		Page       int            `json:"page"`        // 当前页码
+		PageSize   int            `json:"page_size"`   // 每页条数
 	}
 )

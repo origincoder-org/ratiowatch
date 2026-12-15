@@ -1,0 +1,26 @@
+### 📦 <font color="warning">站点单轮告警汇总（共 {{len .Items}} 条）</font>
+> 站点 `{{raw .SiteHost}}`{{if .SiteRemark}}（{{raw .SiteRemark}}）{{end}} 本轮巡检触发 **{{len .Items}}** 条告警
+
+**监控目标**
+- 站点：`{{raw .SiteHost}}`（{{raw (proto .Protocol)}}）
+{{- if .SiteRemark}}
+- 备注：{{raw .SiteRemark}}
+{{- end}}
+
+**告警明细**
+{{- range .Items}}
+{{- if eq .Kind "threshold_exceeded"}}
+- 🚨 **超上限** · `{{raw .GroupName}}`：`{{ratio .BaselineMicros}}×` → **<font color="warning">{{ratio .TodayMicros}}×</font>**（上限 `{{ratio .ThresholdMicros}}×`，超限 +{{ratio .ExceedMicros}}×）
+{{- else if eq .Kind "ratio_changed"}}
+- {{if .IsUp}}📈 **上涨**{{else if .IsDown}}📉 **下调**{{else}}📊 **变动**{{end}} · `{{raw .GroupName}}`：`{{ratio .BaselineMicros}}×` → **<font color="{{if .IsUp}}warning{{else}}info{{end}}">{{ratio .TodayMicros}}×</font>**（{{if .DeltaText}}{{raw .DeltaText}}{{else}}{{delta .DeltaBps}}{{end}}）
+{{- else if eq .Kind "group_renamed"}}
+- 🏷️ **分组改名** · `{{raw .PreviousName}}` → **{{raw .GroupName}}**（当前 `{{ratio .TodayMicros}}×`）
+{{- else if eq .Kind "group_missing"}}
+- ⚠️ **分组消失** · `{{raw .GroupName}}`{{if .CandidateHint}}（同期候选：{{raw .CandidateHint}}）{{end}}
+{{- else}}
+- 🚨 **站点异常** · `{{raw .GroupName}}`
+{{- end}}
+{{- end}}
+
+> 💡 请前往倍率监控服务控制台查看完整告警历史与各渠道投递明细
+> <font color="comment">倍率监控服务 RatioWatch · {{when .NotificationTime}} CST</font>

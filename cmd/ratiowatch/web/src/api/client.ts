@@ -67,10 +67,12 @@ http.interceptors.response.use(
       message: res ? (res.data?.message ?? '') : t('error.network'),
       requestId: String(res?.headers?.['x-request-id'] ?? ''),
     }
-    // Only 401 signs out, and a wrong login password (401002) is not an expired session
-    // (只有 401 登出；登录接口自己的 401 是账号或密码错，不是会话过期)
+    // Only session-expiry 401 signs out; wrong credentials (401002 on login or change-password) must keep the session intact
+    // (只有会话失效 401 登出；登录或改密接口返回的 401002 是密码不匹配，不是会话过期)
     const reqUrl = err.config?.url ?? ''
-    if (apiErr.status === 401 && !/^\/?(?:api\/)?auth\/login(?:$|[?#/])/.test(reqUrl)) onUnauthorized?.()
+    const isCredentialMismatch =
+      apiErr.refCode === 401002 || /^\/?(?:api\/)?auth\/login(?:$|[?#/])/.test(reqUrl)
+    if (apiErr.status === 401 && !isCredentialMismatch) onUnauthorized?.()
     return Promise.reject(apiErr)
   },
 )

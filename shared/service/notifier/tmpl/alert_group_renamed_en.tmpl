@@ -1,0 +1,17 @@
+### 🏷️ <font color="info">Followed Group Renamed</font>
+> `{{raw .PreviousName}}` → **{{raw .GroupName}}** (Current ratio `{{ratio .TodayMicros}}×`)
+
+**Target**
+- Site: `{{raw .SiteHost}}` ({{raw (proto .Protocol)}})
+{{- if .SiteRemark}}
+- Remark: {{raw .SiteRemark}}
+{{- end}}
+- Previous Name: `{{raw .PreviousName}}`
+- New Name: **{{raw .GroupName}}**
+
+**Continuity**
+- Current Ratio: `{{ratio .TodayMicros}}×`
+- Tracking: Synced automatically via stable group ID; 30-day history and alert threshold are preserved.
+
+> 💡 Check whether your application routing configuration needs the updated group name.
+> <font color="comment">RatioWatch · {{whenEn .NotificationTime}} CST</font>

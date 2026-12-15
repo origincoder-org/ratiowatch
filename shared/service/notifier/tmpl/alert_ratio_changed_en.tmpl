@@ -1,0 +1,16 @@
+### {{if .IsUp}}📈 <font color="warning">Group Ratio Increased</font>{{else if .IsDown}}📉 <font color="info">Group Ratio Decreased</font>{{else}}📊 <font color="info">Group Ratio Changed</font>{{end}}
+> **{{raw .GroupName}}** · `{{ratio .BaselineMicros}}×` → **<font color="{{if .IsUp}}warning{{else}}info{{end}}">{{ratio .TodayMicros}}×</font>** ({{if .DirectionLabel}}{{raw .DirectionLabel}} {{end}}{{if .DeltaText}}{{raw .DeltaText}}{{else}}{{delta .DeltaBps}}{{end}})
+
+**Target**
+- Site: `{{raw .SiteHost}}` ({{raw (proto .Protocol)}})
+{{- if .SiteRemark}}
+- Remark: {{raw .SiteRemark}}
+{{- end}}
+- Group: `{{raw .GroupName}}`{{if .PreviousName}} (Previously: {{raw .PreviousName}}){{end}}
+
+**Ratio Change**
+- {{if .HasYesterdayBaseline}}Yesterday Baseline{{else}}First-Day Baseline{{end}}: `{{ratio .BaselineMicros}}×`
+- Latest Today: **<font color="{{if .IsUp}}warning{{else}}info{{end}}">{{ratio .TodayMicros}}×</font>** ({{if .DirectionLabel}}{{raw .DirectionLabel}} {{end}}{{if .DeltaText}}{{raw .DeltaText}}{{else}}{{delta .DeltaBps}}{{end}})
+
+> 💡 {{if .IsDown}}The ratio has dropped; consider switching traffic back if cost-effective.{{else}}Review the upstream group billing ratio and switch routes if needed to control cost.{{end}}
+> <font color="comment">RatioWatch · {{whenEn .NotificationTime}} CST</font>

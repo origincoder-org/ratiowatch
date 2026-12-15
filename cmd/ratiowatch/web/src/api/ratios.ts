@@ -1,4 +1,11 @@
-import type { GroupStatus, Protocol, RatioDirection, RatioFilter } from '@/config/monitor'
+import type {
+  GroupStatus,
+  Protocol,
+  RatioDirection,
+  RatioFilter,
+  RatioSortBy,
+  SortDir,
+} from '@/config/monitor'
 import { api } from './client'
 import type { PreviewGroupItem } from './sites'
 
@@ -10,16 +17,19 @@ export interface RatioTrendPoint {
 }
 
 export interface TodayRatioCounts {
-  changed: number // 今日有涨跌变化的分组数
+  changed: number // 今日有涨跌变化、超上限与缺失态的分组总数
   up: number // 今日上涨的分组数
   down: number // 今日下跌的分组数
   all: number // 全部关注分组数
+  exceeded: number // 超过设定上限的活跃分组数
   missing: number // 缺失态关注分组数
 }
 
 export interface TodayRatioItem {
   site_id: string // 所属关注站点 ID
   site_host: string // 所属站点域名
+  site_remark: string // 所属站点备注名
+  site_muted: boolean // 所属站点是否已静音
   protocol: Protocol // 站点协议（sub2api / newapi）
   ratio_path: string // 生效倍率接口路径
   is_custom_path: boolean // 是否自定义路径
@@ -53,8 +63,10 @@ export interface TodayRatiosResp {
 
 export interface TodayRatiosQuery {
   site_id?: string // 可选按站点 ID 过滤
-  filter?: RatioFilter // 筛选方向（changed / up / down / all）
-  q?: string // 可选搜索关键词（站点域名、分组名、原名或协议）
+  filter?: RatioFilter // 筛选方向（changed / up / down / all / exceeded / missing）
+  q?: string // 可选搜索关键词（站点域名、站点备注、分组名、原名或协议）
+  sort_by?: RatioSortBy // 服务端排序字段
+  sort_dir?: SortDir // 服务端排序方向
   page?: number // 页码（从 1 开始，默认 1）
   page_size?: number // 每页条数（默认 20，最大 100）
 }
@@ -91,6 +103,8 @@ export const listTodayRatios = (query?: TodayRatiosQuery) =>
     site_id: query?.site_id || undefined,
     filter: query?.filter || undefined,
     q: query?.q?.trim() || undefined,
+    sort_by: query?.sort_by || undefined,
+    sort_dir: query?.sort_dir || undefined,
     page: query?.page,
     page_size: query?.page_size,
   })

@@ -20,11 +20,14 @@ const sampleParams: Record<string, string | number> = {
   alerts: 2,
   alertsPart: '2 alerts sent',
   changed: 3,
+  column: 'Change',
   contact: 'ops@relay.example',
   count: 4,
   created: 3,
   date: '2026-12-12',
   days: 30,
+  device: 'Chrome · macOS',
+  dir: 'descending',
   down: 1,
   enabled: 2,
   end: '2026-12-11',
@@ -36,6 +39,7 @@ const sampleParams: Record<string, string | number> = {
   groups: 'vip, default',
   hike: '+25%',
   host: 'relay.example.com',
+  ip: '203.0.113.10',
   key: 'site.public_url',
   kind: 'WeCom',
   limit: '1.20×',
@@ -43,6 +47,7 @@ const sampleParams: Record<string, string | number> = {
   min: 60,
   missing: 1,
   month: '2026-12',
+  ms: 142,
   n: 2,
   name: 'claude-pro',
   note: 'verified via DNS TXT',
@@ -50,12 +55,16 @@ const sampleParams: Record<string, string | number> = {
   path: '/api/pricing',
   protocol: 'Sub2API',
   query: 'claude',
+  ratio: '1.20×',
   reason: 'owner requested takedown',
+  remark: 'Primary relay',
   remove: 0,
   rename: 1,
+  selected: 3,
   sites: 2,
   size: 20,
   start: '2026-11-12',
+  status: 'Sent',
   text: '@BotFather',
   time: '14:25',
   title: 'Ops Bot',
@@ -149,5 +158,37 @@ describe('i18n', () => {
     expect(t('monitor.page.summaryCompactChanged', { changed: 1 }, 1)).toBe('1 group moved today')
     expect(t('monitor.feed.errorSitesSummary', { count: 1 }, 1)).toBe('1 site has a probe error')
     expect(t('monitor.feed.errorSitesSummary', { count: 3 }, 3)).toBe('3 sites have probe errors')
+    expect(t('monitor.alertsDialog.deliveriesToggle', { count: 1 }, 1)).toBe('Deliveries (1 channel)')
+    expect(t('monitor.alertsDialog.deliveriesToggle', { count: 3 }, 3)).toBe('Deliveries (3 channels)')
+    expect(t('monitor.accountDialog.sessionsSummary', { count: 1 }, 1)).toBe('1 active session')
+    expect(t('monitor.accountDialog.sessionsSummary', { count: 2 }, 2)).toBe('2 active sessions')
+    expect(t('monitor.accountDialog.passwordChangedWithRevoked', { count: 1 }, 1)).toBe(
+      'Password updated — signed out 1 other session',
+    )
+    expect(t('monitor.accountDialog.passwordChangedWithRevoked', { count: 3 }, 3)).toBe(
+      'Password updated — signed out 3 other sessions',
+    )
+  })
+
+  it('defines every static i18n key referenced across src/', () => {
+    const sources = import.meta.glob(['../**/*.vue', '../**/*.ts', '!../**/*.test.ts', '!../**/*.spec.ts'], {
+      query: '?raw',
+      import: 'default',
+      eager: true,
+    }) as Record<string, string>
+    const allKeys = new Set(keys(zh))
+    const missing: string[] = []
+
+    for (const [file, content] of Object.entries(sources)) {
+      for (const m of content.matchAll(/(?:^|[^\w$])t\(\s*'([a-zA-Z0-9_.]+)'/g)) {
+        if (!allKeys.has(m[1]!)) missing.push(`${file}: ${m[1]}`)
+      }
+      for (const m of content.matchAll(/keypath="([a-zA-Z0-9_.]+)"/g)) {
+        if (!allKeys.has(m[1]!)) missing.push(`${file}: ${m[1]}`)
+      }
+    }
+
+    expect(Object.keys(sources).length).toBeGreaterThan(10)
+    expect(missing).toEqual([])
   })
 })

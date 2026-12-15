@@ -64,6 +64,8 @@ var (
 	PublicReportNotFound = newErr(RCPublicReportNotFound, "notfound.public_report")
 	// PublicAppealNotFound: the public appeal record does not exist (异议申诉单不存在)
 	PublicAppealNotFound = newErr(RCPublicAppealNotFound, "notfound.public_appeal")
+	// SessionNotFound: the auth session does not exist or belongs to another user (登录会话不存在或不属于当前用户)
+	SessionNotFound = newErr(RCSessionNotFound, "notfound.session")
 
 	// Conflict: the request conflicts with the current state (请求与当前状态冲突)
 	Conflict = newErr(RCConflict, "conflict.default")

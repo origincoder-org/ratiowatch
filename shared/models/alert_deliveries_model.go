@@ -20,6 +20,8 @@ type (
 		UpdateOutcome(ctx context.Context, id string, status domain.DeliveryStatus, attempts int, sentAt *time.Time, lastError string) error
 		ListByChannel(ctx context.Context, channelID string, limit int) ([]AlertDeliveries, error)
 		ListByEventID(ctx context.Context, eventID string) ([]AlertDeliveries, error)
+		ListByEventIDsAndUser(ctx context.Context, eventIDs []string, userID string) ([]AlertDeliveries, error)
+		FindLatestByChannelIDsAndUser(ctx context.Context, channelIDs []string, userID string) ([]AlertDeliveries, error)
 	}
 
 	customAlertDeliveriesModel struct {
@@ -97,6 +99,37 @@ func (m *customAlertDeliveriesModel) ListByEventID(ctx context.Context, eventID 
 	err := m.conn.WithContext(ctx).
 		Where("alert_event_id = ?", eventID).
 		Order("created_at ASC, id ASC").
+		Find(&rows).Error
+	return rows, err
+}
+
+// ListByEventIDsAndUser fetches all delivery records belonging to userID across eventIDs in a single query
+// to prevent N+1 queries when building alert history responses.
+// (按事件 ID 列表与用户归属一次批量查询投递记录，彻底避免告警历史分页 N+1 查询。)
+func (m *customAlertDeliveriesModel) ListByEventIDsAndUser(ctx context.Context, eventIDs []string, userID string) ([]AlertDeliveries, error) {
+	rows := make([]AlertDeliveries, 0)
+	if len(eventIDs) == 0 || userID == "" {
+		return rows, nil
+	}
+	err := m.conn.WithContext(ctx).
+		Where("alert_event_id IN ? AND user_id = ?", eventIDs, userID).
+		Order("created_at ASC, id ASC").
+		Find(&rows).Error
+	return rows, err
+}
+
+// FindLatestByChannelIDsAndUser returns the single most recent non-test delivery row per channel
+// owned by userID using PostgreSQL DISTINCT ON (channel_id).
+// (用 PostgreSQL DISTINCT ON (channel_id) 单次聚合查询每个渠道最近一条真实告警投递状态，用于渠道健康徽章。)
+func (m *customAlertDeliveriesModel) FindLatestByChannelIDsAndUser(ctx context.Context, channelIDs []string, userID string) ([]AlertDeliveries, error) {
+	rows := make([]AlertDeliveries, 0)
+	if len(channelIDs) == 0 || userID == "" {
+		return rows, nil
+	}
+	err := m.conn.WithContext(ctx).
+		Select("DISTINCT ON (channel_id) *").
+		Where("channel_id IN ? AND user_id = ? AND is_test = ?", channelIDs, userID, false).
+		Order("channel_id ASC, created_at DESC, id DESC").
 		Find(&rows).Error
 	return rows, err
 }

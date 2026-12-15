@@ -12,15 +12,20 @@ import (
 	"github.com/origincoder-org/ratiowatch/shared/domain"
 )
 
-// aadAlertChannel binds channel ciphertexts to alert_channels so ciphertexts cannot be transplanted
-// (将渠道凭据密文绑定至 alert_channel 域，防止跨行或跨类型移植密文)
-const aadAlertChannel cryptox.AADKind = "alert_channel"
+const (
+	// aadAlertChannel binds channel ciphertexts to alert_channels so ciphertexts cannot be transplanted
+	// (将渠道凭据密文绑定至 alert_channel 域，防止跨行或跨类型移植密文)
+	aadAlertChannel cryptox.AADKind = "alert_channel"
+
+	maxWebhookURLLen    = 2048
+	maxChannelSecretLen = 512
+)
 
 // Config holds the plaintext credentials of one alert channel; it is sealed with cryptox before persistence
 // (单个报警渠道的明文凭据结构，落库前经 cryptox 加密)
 type Config struct {
-	WebhookURL string `json:"webhook_url,omitempty"` // Webhook endpoint for WeCom / DingTalk (企微 / 钉钉 Webhook 地址)
-	Secret     string `json:"secret,omitempty"`      // Optional HMAC-SHA256 signing secret for DingTalk (钉钉可选加签密钥)
+	WebhookURL string `json:"webhook_url,omitempty"` // Webhook endpoint for WeCom / DingTalk / Feishu / Generic Webhook (企微 / 钉钉 / 飞书 / 通用 Webhook 地址)
+	Secret     string `json:"secret,omitempty"`      // Optional signing secret for DingTalk / Feishu / Generic Webhook (钉钉 / 飞书 / 通用 Webhook 可选加签密钥)
 	BotToken   string `json:"bot_token,omitempty"`   // Telegram bot API token (Telegram 机器人令牌)
 	ChatID     string `json:"chat_id,omitempty"`     // Telegram target chat ID (Telegram 目标会话 ID)
 }
@@ -79,6 +84,50 @@ func (s *Service) ValidateAndMask(kind domain.ChannelKind, raw Config) (clean Co
 			ChatID:   chatID,
 		}
 		return clean, maskTelegramChatID(chatID), false, nil
+
+	case domain.ChannelKindFeishu:
+		if containsControl(raw.WebhookURL) {
+			return Config{}, "", false, fmt.Errorf("%w: webhook_url contains control chars", bizerr.ChannelConfigInvalid)
+		}
+		webhook := strings.TrimSpace(raw.WebhookURL)
+		parsed, vErr := s.validateWebhookURL(webhook)
+		if vErr != nil {
+			return Config{}, "", false, fmt.Errorf("%w: %v", bizerr.ChannelConfigInvalid, vErr)
+		}
+		if containsControl(raw.Secret) {
+			return Config{}, "", false, fmt.Errorf("%w: feishu secret contains control chars", bizerr.ChannelConfigInvalid)
+		}
+		secret := strings.TrimSpace(raw.Secret)
+		if len(secret) > maxChannelSecretLen || containsControlOrSpace(secret) {
+			return Config{}, "", false, fmt.Errorf("%w: feishu secret contains whitespace, control chars, or exceeds limit", bizerr.ChannelConfigInvalid)
+		}
+		clean = Config{
+			WebhookURL: webhook,
+			Secret:     secret,
+		}
+		return clean, maskWebhookURL(parsed, ""), secret != "", nil
+
+	case domain.ChannelKindWebhook:
+		if containsControl(raw.WebhookURL) {
+			return Config{}, "", false, fmt.Errorf("%w: webhook_url contains control chars", bizerr.ChannelConfigInvalid)
+		}
+		webhook := strings.TrimSpace(raw.WebhookURL)
+		parsed, vErr := s.validateWebhookURL(webhook)
+		if vErr != nil {
+			return Config{}, "", false, fmt.Errorf("%w: %v", bizerr.ChannelConfigInvalid, vErr)
+		}
+		if containsControl(raw.Secret) {
+			return Config{}, "", false, fmt.Errorf("%w: webhook secret contains control chars", bizerr.ChannelConfigInvalid)
+		}
+		secret := strings.TrimSpace(raw.Secret)
+		if len(secret) > maxChannelSecretLen {
+			return Config{}, "", false, fmt.Errorf("%w: webhook secret exceeds limit", bizerr.ChannelConfigInvalid)
+		}
+		clean = Config{
+			WebhookURL: webhook,
+			Secret:     secret,
+		}
+		return clean, maskWebhookURL(parsed, ""), secret != "", nil
 	}
 
 	return Config{}, "", false, fmt.Errorf("%w: unsupported channel kind", bizerr.ChannelConfigInvalid)
@@ -128,6 +177,9 @@ func (s *Service) validateWebhookURL(raw string) (*url.URL, error) {
 	if raw == "" || containsControlOrSpace(raw) {
 		return nil, fmt.Errorf("webhook_url is required")
 	}
+	if len(raw) > maxWebhookURLLen {
+		return nil, fmt.Errorf("webhook_url is too long")
+	}
 	parsed, err := url.Parse(raw)
 	if err != nil || parsed.Host == "" {
 		return nil, fmt.Errorf("invalid webhook_url")
@@ -150,9 +202,18 @@ func (s *Service) validateWebhookURL(raw string) (*url.URL, error) {
 	return parsed, nil
 }
 
+func containsControl(s string) bool {
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f || unicode.IsControl(r) {
+			return true
+		}
+	}
+	return false
+}
+
 func containsControlOrSpace(s string) bool {
 	for _, r := range s {
-		if r <= 0x20 || r == 0x7f || unicode.IsSpace(r) {
+		if r <= 0x20 || r == 0x7f || unicode.IsControl(r) || unicode.IsSpace(r) {
 			return true
 		}
 	}

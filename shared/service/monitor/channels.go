@@ -20,8 +20,9 @@ import (
 
 const maxChannelNameRunes = 100
 
-// ListChannels returns all non-deleted alert channels owned by userID in redacted form
-// (按用户归属返回全部未软删报警渠道的脱敏列表)
+// ListChannels returns all non-deleted alert channels owned by userID in redacted form,
+// enriched with the latest real alert delivery health via one batched DISTINCT ON query.
+// (按用户归属返回全部未软删报警渠道的脱敏列表，并通过单次 DISTINCT ON 聚合查询补充近期真实投递健康态。)
 func (s *Service) ListChannels(ctx context.Context, userID string) ([]ChannelView, error) {
 	userID = strings.TrimSpace(userID)
 	if userID == "" {
@@ -32,11 +33,15 @@ func (s *Service) ListChannels(ctx context.Context, userID string) ([]ChannelVie
 	if err != nil {
 		return nil, fmt.Errorf("list user alert channels: %w", err)
 	}
-	out := make([]ChannelView, 0, len(rows))
+	channelIDs := make([]string, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, channelViewFromModel(row))
+		channelIDs = append(channelIDs, row.Id)
 	}
-	return out, nil
+	latestDeliveries, err := models.NewAlertDeliveriesModel(s.db).FindLatestByChannelIDsAndUser(ctx, channelIDs, userID)
+	if err != nil {
+		return nil, fmt.Errorf("list latest channel deliveries: %w", err)
+	}
+	return buildChannelViews(rows, latestDeliveries), nil
 }
 
 // CreateChannel validates credentials, seals them with cryptox AAD, and inserts or revives the channel
@@ -240,8 +245,12 @@ func (s *Service) UpdateChannel(ctx context.Context, userID, id string, in Updat
 	if updated == nil {
 		return nil, fmt.Errorf("%w: channel %s", bizerr.ChannelNotFound, id)
 	}
-	view := channelViewFromModel(*updated)
-	return &view, nil
+	latestDeliveries, err := models.NewAlertDeliveriesModel(s.db).FindLatestByChannelIDsAndUser(ctx, []string{updated.Id}, userID)
+	if err != nil {
+		return nil, fmt.Errorf("load latest delivery for channel %s: %w", id, err)
+	}
+	views := buildChannelViews([]models.AlertChannels{*updated}, latestDeliveries)
+	return &views[0], nil
 }
 
 // DeleteChannel soft-deletes the alert channel owned by userID and prunes stale references from userID's active sites
@@ -364,8 +373,10 @@ func (s *Service) TestChannel(ctx context.Context, userID, id string) (*TestChan
 		return nil, fmt.Errorf("insert test delivery for channel %s: %w", ch.Id, err)
 	}
 
-	// Outbound HTTP send runs outside any DB transaction (严禁在事务内执行外部推送)
-	sendErr := s.notifier.SendTest(ctx, *ch, cfg)
+	// Outbound HTTP send runs outside any DB transaction using the user's preferred notification language
+	// (严禁在事务内执行外部推送，并按用户通知语言渲染测试模板)
+	notifyLang := s.loadUserNotifyLang(ctx, userID)
+	sendErr := s.notifier.SendTestWithLang(ctx, *ch, cfg, notifyLang)
 	testedAt := s.now()
 
 	// Detach post-HTTP persistence from caller cancellation so alert_deliveries never stalls in pending
@@ -410,4 +421,44 @@ func channelViewFromModel(row models.AlertChannels) ChannelView {
 		CreatedAt:     row.CreatedAt,
 		UpdatedAt:     row.UpdatedAt,
 	}
+}
+
+func buildChannelViews(rows []models.AlertChannels, latestDeliveries []models.AlertDeliveries) []ChannelView {
+	latestByChannel := make(map[string]models.AlertDeliveries, len(latestDeliveries))
+	for _, d := range latestDeliveries {
+		latestByChannel[d.ChannelId] = d
+	}
+	out := make([]ChannelView, 0, len(rows))
+	for _, row := range rows {
+		view := channelViewFromModel(row)
+		if d, ok := latestByChannel[row.Id]; ok {
+			at := d.CreatedAt
+			if d.SentAt != nil && !d.SentAt.IsZero() {
+				at = *d.SentAt
+			} else if !d.UpdatedAt.IsZero() {
+				at = d.UpdatedAt
+			}
+			atCopy := at
+			view.LastDeliveryAt = &atCopy
+			view.LastDeliveryStatus = d.Status.String()
+			view.LastDeliveryError = d.LastError
+		}
+		out = append(out, view)
+	}
+	return out
+}
+
+func (s *Service) loadUserNotifyLang(ctx context.Context, userID string) domain.ResponseLanguage {
+	if s.db == nil || strings.TrimSpace(userID) == "" {
+		return domain.ResponseChinese
+	}
+	user, err := models.NewAuthUsersModel(s.db).FindOne(ctx, userID)
+	if err != nil {
+		logx.WithContext(ctx).Errorf("load user notify_lang user=%s: %v", userID, err)
+		return domain.ResponseChinese
+	}
+	if user == nil {
+		return domain.ResponseChinese
+	}
+	return domain.NormalizeResponseLanguage(user.NotifyLang)
 }

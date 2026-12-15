@@ -3,6 +3,9 @@
 
 **监控目标**
 - 站点：`{{raw .SiteHost}}`（{{raw (proto .Protocol)}}）
+{{- if .SiteRemark}}
+- 备注：{{raw .SiteRemark}}
+{{- end}}
 - 消失分组：`{{raw .GroupName}}`
 
 **异常详情**

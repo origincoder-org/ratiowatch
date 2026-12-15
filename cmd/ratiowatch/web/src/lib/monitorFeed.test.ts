@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import { SiteStatus } from '@/config/monitor'
+import { GroupStatus, RatioDirection, RatioFilter, RatioSortBy, SiteStatus, SortDir } from '@/config/monitor'
 import {
   DEFAULT_PAGE_SIZE,
   PAGE_SIZE_OPTIONS,
   buildPageTokens,
+  computeGlobalKpi,
   computePaginationMeta,
+  defaultSortDirFor,
+  nextSortState,
   selectErrorSites,
+  transitionErrorOnlyView,
+  transitionKpiRatioFilter,
 } from './monitorFeed'
 
 describe('monitorFeed helpers', () => {
@@ -61,5 +66,125 @@ describe('monitorFeed helpers', () => {
     ]
     expect(selectErrorSites(sites).map((s) => s.id)).toEqual(['3', '4', '2'])
     expect(selectErrorSites([sites[0]!])).toEqual([])
+  })
+
+  it('cycles table header sort states cleanly between initial dir, opposite dir, and default', () => {
+    expect(defaultSortDirFor(RatioSortBy.Site)).toBe(SortDir.Asc)
+    expect(defaultSortDirFor(RatioSortBy.Group)).toBe(SortDir.Asc)
+    expect(defaultSortDirFor(RatioSortBy.DeltaBps)).toBe(SortDir.Desc)
+    expect(defaultSortDirFor(RatioSortBy.TodayRatio)).toBe(SortDir.Desc)
+    expect(defaultSortDirFor(RatioSortBy.UpdatedAt)).toBe(SortDir.Desc)
+
+    const s1 = nextSortState({ sortBy: RatioSortBy.Default, sortDir: SortDir.Desc }, RatioSortBy.DeltaBps)
+    expect(s1).toEqual({ sortBy: RatioSortBy.DeltaBps, sortDir: SortDir.Desc })
+    const s2 = nextSortState(s1, RatioSortBy.DeltaBps)
+    expect(s2).toEqual({ sortBy: RatioSortBy.DeltaBps, sortDir: SortDir.Asc })
+    const s3 = nextSortState(s2, RatioSortBy.DeltaBps)
+    expect(s3).toEqual({ sortBy: RatioSortBy.Default, sortDir: SortDir.Desc })
+
+    const s4 = nextSortState(s1, RatioSortBy.Site)
+    expect(s4).toEqual({ sortBy: RatioSortBy.Site, sortDir: SortDir.Asc })
+  })
+
+  it('aggregates global KPI counts including exceeded, missing, and error sites', () => {
+    const kpi = computeGlobalKpi([
+      {
+        status: SiteStatus.Active,
+        followed_groups: [
+          { status: GroupStatus.Active, direction: RatioDirection.Up, threshold_exceeded: true },
+          { status: GroupStatus.Active, direction: RatioDirection.Down, threshold_exceeded: false },
+          { status: GroupStatus.Active, direction: RatioDirection.Flat, threshold_exceeded: true },
+          { status: GroupStatus.Missing, direction: RatioDirection.Flat, threshold_exceeded: false },
+        ],
+      },
+      {
+        status: SiteStatus.Error,
+        followed_groups: [
+          { status: GroupStatus.Active, direction: RatioDirection.Flat, threshold_exceeded: false },
+        ],
+      },
+    ])
+    expect(kpi).toEqual({
+      totalGroups: 5,
+      changed: 4,
+      up: 1,
+      down: 1,
+      exceeded: 2,
+      missing: 1,
+      exceededOrMissing: 3,
+      errorSites: 1,
+    })
+  })
+
+  it('reloads ratios and resets page when clearing a selected site via error-only view', () => {
+    const enteringFromSite = transitionErrorOnlyView(
+      {
+        selectedSiteId: 'site-1',
+        selectedFilter: RatioFilter.Changed,
+        currentPage: 3,
+        errorOnlyView: false,
+      },
+      true,
+    )
+    expect(enteringFromSite).toEqual({
+      next: {
+        selectedSiteId: null,
+        selectedFilter: RatioFilter.Changed,
+        currentPage: 1,
+        errorOnlyView: true,
+      },
+      shouldReloadRatios: true,
+    })
+
+    // Toggling off when already on all-sites does not trigger redundant reload (全站态退出异常站无需重复拉取)
+    const exitingAllSites = transitionErrorOnlyView(enteringFromSite.next, false)
+    expect(exitingAllSites).toEqual({
+      next: {
+        selectedSiteId: null,
+        selectedFilter: RatioFilter.Changed,
+        currentPage: 1,
+        errorOnlyView: false,
+      },
+      shouldReloadRatios: false,
+    })
+
+    // KPI error toggle explicitly clearing a selected site reloads even when toggling off
+    const kpiToggleClearingSite = transitionErrorOnlyView(
+      {
+        selectedSiteId: 'site-2',
+        selectedFilter: RatioFilter.All,
+        currentPage: 2,
+        errorOnlyView: true,
+      },
+      false,
+      true,
+    )
+    expect(kpiToggleClearingSite.next.selectedSiteId).toBeNull()
+    expect(kpiToggleClearingSite.next.currentPage).toBe(1)
+    expect(kpiToggleClearingSite.shouldReloadRatios).toBe(true)
+  })
+
+  it('reloads ratios when clicking the same KPI filter from page > 1', () => {
+    const sameFilterPage2 = transitionKpiRatioFilter(
+      {
+        selectedSiteId: null,
+        selectedFilter: RatioFilter.Changed,
+        currentPage: 2,
+        errorOnlyView: false,
+      },
+      RatioFilter.Changed,
+    )
+    expect(sameFilterPage2).toEqual({
+      next: {
+        selectedSiteId: null,
+        selectedFilter: RatioFilter.Changed,
+        currentPage: 1,
+        errorOnlyView: false,
+      },
+      shouldReloadRatios: true,
+    })
+
+    const sameFilterPage1 = transitionKpiRatioFilter(sameFilterPage2.next, RatioFilter.Changed)
+    expect(sameFilterPage1.shouldReloadRatios).toBe(false)
   })
 })

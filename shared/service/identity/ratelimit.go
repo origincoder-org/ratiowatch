@@ -15,17 +15,19 @@ import (
 )
 
 const (
-	registerIPLimit     = 5
-	registerIPWindow    = 10 * time.Minute
-	loginIPLimit        = 20
-	loginIPWindow       = 15 * time.Minute
-	loginIPEmailLimit   = 10
-	loginIPEmailWindow  = 15 * time.Minute
-	previewIPLimit      = 20
-	previewIPWindow     = time.Minute
-	rateLimitTimeout    = 3 * time.Second
-	defaultKeyPrefix    = "rw:"
-	unknownClientIPMark = "unknown"
+	registerIPLimit          = 5
+	registerIPWindow         = 10 * time.Minute
+	loginIPLimit             = 20
+	loginIPWindow            = 15 * time.Minute
+	loginIPEmailLimit        = 10
+	loginIPEmailWindow       = 15 * time.Minute
+	previewIPLimit           = 20
+	previewIPWindow          = time.Minute
+	changePasswordUserLimit  = 5
+	changePasswordUserWindow = 15 * time.Minute
+	rateLimitTimeout         = 3 * time.Second
+	defaultKeyPrefix         = "rw:"
+	unknownClientIPMark      = "unknown"
 )
 
 // slidingWindowScript atomically prunes expired entries, checks the limit, and records one hit when allowed.
@@ -71,6 +73,10 @@ func (s *Service) checkLoginRateLimit(ctx context.Context, clientIP, normEmail s
 		return err
 	}
 	return s.allowSlidingWindow(ctx, s.loginIPRateKey(clientIP), loginIPLimit, loginIPWindow, "login_ip")
+}
+
+func (s *Service) checkChangePasswordRateLimit(ctx context.Context, userID string) error {
+	return s.allowSlidingWindow(ctx, s.changePasswordRateKey(userID), changePasswordUserLimit, changePasswordUserWindow, "change_password")
 }
 
 func (s *Service) allowSlidingWindow(ctx context.Context, key string, limit int, window time.Duration, scope string) error {
@@ -123,6 +129,10 @@ func (s *Service) loginIPEmailRateKey(clientIP, normEmail string) string {
 
 func (s *Service) previewRateKey(clientIP string) string {
 	return s.keyPrefix + "rl:preview:ip:" + normalizeRateIP(clientIP)
+}
+
+func (s *Service) changePasswordRateKey(userID string) string {
+	return s.keyPrefix + "rl:chpwd:u:" + strings.TrimSpace(userID)
 }
 
 func normalizeRateIP(ip string) string {

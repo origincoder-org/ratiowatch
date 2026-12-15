@@ -35,6 +35,7 @@ public_site = "Public site archive not found"
 public_snapshot = "Public ratio snapshot not found"
 public_report = "Monthly report not found"
 public_appeal = "Appeal record not found"
+session = "Session not found"
 
 [conflict]
 default = "The data has changed. Refresh and try again"

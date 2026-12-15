@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { extractSiteMonogram, formatDeltaBps, formatRatioMicros, normalizeHostInput } from './ratio'
+import {
+  extractSiteMonogram,
+  formatDeltaBps,
+  formatPercentInputFromBps,
+  formatRatioMicros,
+  normalizeHostInput,
+  parsePercentInputToBps,
+} from './ratio'
 
 describe('formatRatioMicros', () => {
   it.each([
@@ -58,5 +65,37 @@ describe('host helpers', () => {
     ['', 'R'],
   ])('extractSiteMonogram(%s) -> %s', (host, want) => {
     expect(extractSiteMonogram(host)).toBe(want)
+  })
+})
+
+describe('min_delta_bps percent helpers', () => {
+  it.each([
+    ['', { valid: true, bps: 0 }],
+    ['  ', { valid: true, bps: 0 }],
+    ['0', { valid: true, bps: 0 }],
+    ['0.00', { valid: true, bps: 0 }],
+    ['5', { valid: true, bps: 500 }],
+    ['0.5', { valid: true, bps: 50 }],
+    ['12.34', { valid: true, bps: 1234 }],
+    ['1000', { valid: true, bps: 100_000 }],
+    ['1000.00', { valid: true, bps: 100_000 }],
+    ['1000.01', { valid: false, bps: 0 }],
+    ['-5', { valid: false, bps: 0 }],
+    ['1.234', { valid: false, bps: 0 }],
+    ['abc', { valid: false, bps: 0 }],
+  ])('parsePercentInputToBps(%s) -> %o', (input, want) => {
+    expect(parsePercentInputToBps(input)).toEqual(want)
+  })
+
+  it.each([
+    [0, ''],
+    [-100, ''],
+    [Number.NaN, ''],
+    [500, '5'],
+    [50, '0.5'],
+    [125, '1.25'],
+    [100_000, '1000'],
+  ])('formatPercentInputFromBps(%s) -> %s', (bps, want) => {
+    expect(formatPercentInputFromBps(bps)).toBe(want)
   })
 })

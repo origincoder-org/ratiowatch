@@ -24,6 +24,7 @@ type (
 		CountByUser(ctx context.Context, userID string) (int64, error)
 		ListByIDs(ctx context.Context, ids []string) ([]AlertChannels, error)
 		ListByIDsAndUser(ctx context.Context, ids []string, userID string) ([]AlertChannels, error)
+		ListByIDsAndUserUnscoped(ctx context.Context, ids []string, userID string) ([]AlertChannels, error)
 		FindEnabledByIDsAndUser(ctx context.Context, ids []string, userID string) ([]AlertChannels, error)
 		FindByUserKindAndName(ctx context.Context, userID string, kind domain.ChannelKind, name string) (*AlertChannels, error)
 		ReviveOrInsert(ctx context.Context, data *AlertChannels) (*AlertChannels, error)
@@ -123,6 +124,22 @@ func (m *customAlertChannelsModel) ListByIDsAndUser(ctx context.Context, ids []s
 		return rows, nil
 	}
 	err := m.conn.WithContext(ctx).
+		Where("id IN ? AND user_id = ?", ids, userID).
+		Order("created_at ASC, id ASC").
+		Find(&rows).Error
+	return rows, err
+}
+
+// ListByIDsAndUserUnscoped returns alert channels matching ids and owned by userID including soft-deleted rows,
+// so alert history responses can still display the channel name, kind, and masked target after deletion.
+// (按 ID 列表与用户归属批量查询渠道，包含已软删记录，确保告警历史正常回显已删渠道的名称、类型与脱敏目标。)
+func (m *customAlertChannelsModel) ListByIDsAndUserUnscoped(ctx context.Context, ids []string, userID string) ([]AlertChannels, error) {
+	rows := make([]AlertChannels, 0)
+	if len(ids) == 0 || userID == "" {
+		return rows, nil
+	}
+	err := m.conn.WithContext(ctx).
+		Unscoped().
 		Where("id IN ? AND user_id = ?", ids, userID).
 		Order("created_at ASC, id ASC").
 		Find(&rows).Error

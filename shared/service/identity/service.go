@@ -144,6 +144,7 @@ func (s *Service) Register(ctx context.Context, in RegisterInput) (*AuthResult, 
 		Email:        &emailCopy,
 		PasswordHash: passwordHash,
 		Name:         nickname,
+		NotifyLang:   string(domain.ResponseChinese),
 		Role:         domain.UserRoleUser,
 		Status:       domain.UserActive,
 	}

@@ -1,5 +1,19 @@
 <script setup lang="ts">
-import { Activity, AlertTriangle, Bell, Clock, Globe, LogOut, Plus, ShieldCheck } from 'lucide-vue-next'
+import {
+  Activity,
+  AlertOctagon,
+  AlertTriangle,
+  Bell,
+  BellRing,
+  Clock,
+  Globe,
+  LogOut,
+  Plus,
+  RefreshCw,
+  Settings,
+  ShieldCheck,
+  WifiOff,
+} from 'lucide-vue-next'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
@@ -8,22 +22,25 @@ import { deleteFollow, listFollows, probeFollowSite, type FollowedSiteItem } fro
 import { listTodayRatios, type TodayRatioCounts, type TodayRatioItem } from '@/api/ratios'
 import LangSwitch from '@/components/LangSwitch.vue'
 import ThemeSwitch from '@/components/ThemeSwitch.vue'
+import AccountDialog from '@/components/monitor/AccountDialog.vue'
 import AddSiteDialog from '@/components/monitor/AddSiteDialog.vue'
+import AlertHistoryDialog from '@/components/monitor/AlertHistoryDialog.vue'
 import ChannelsDialog from '@/components/monitor/ChannelsDialog.vue'
 import EditGroupsDialog from '@/components/monitor/EditGroupsDialog.vue'
+import ProbeLogsDialog from '@/components/monitor/ProbeLogsDialog.vue'
 import RatioFeedPanel from '@/components/monitor/RatioFeedPanel.vue'
 import RatioHistoryDialog, { type RatioHistoryTarget } from '@/components/monitor/RatioHistoryDialog.vue'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import { SiteLanguage } from '@/config/locale'
-import {
-  CHANNEL_KIND_LIST,
-  GroupStatus,
-  RatioDirection,
-  RatioFilter,
-  channelKindLabel,
-} from '@/config/monitor'
+import { CHANNEL_KIND_LIST, RatioFilter, RatioSortBy, SortDir, channelKindLabel } from '@/config/monitor'
 import { currentLanguage } from '@/i18n'
-import { DEFAULT_PAGE_SIZE, type PageSize } from '@/lib/monitorFeed'
+import {
+  DEFAULT_PAGE_SIZE,
+  type PageSize,
+  computeGlobalKpi,
+  transitionErrorOnlyView,
+  transitionKpiRatioFilter,
+} from '@/lib/monitorFeed'
 import { buildHomeUrl, extractSitePrefill, navigateExternal, type SitePrefill } from '@/lib/redirect'
 import { useAuth } from '@/stores/auth'
 import { useToast } from '@/stores/toast'
@@ -40,7 +57,7 @@ const followsLastProbeAt = ref(0)
 const channels = ref<ChannelItem[]>([])
 
 const ratioItems = ref<TodayRatioItem[]>([])
-const ratioCounts = ref<TodayRatioCounts>({ changed: 0, up: 0, down: 0, all: 0, missing: 0 })
+const ratioCounts = ref<TodayRatioCounts>({ changed: 0, up: 0, down: 0, all: 0, exceeded: 0, missing: 0 })
 const ratioTotal = ref(0)
 const bizDate = ref('')
 const yesterdayDate = ref('')
@@ -48,12 +65,16 @@ const ratiosLastProbeAt = ref(0)
 
 const selectedSiteId = ref<string | null>(null)
 const selectedFilter = ref<RatioFilter>(RatioFilter.Changed)
+const sortBy = ref<RatioSortBy>(RatioSortBy.Default)
+const sortDir = ref<SortDir>(SortDir.Desc)
+const errorOnlyView = ref(false)
 const searchQuery = ref('')
 const currentPage = ref(1)
 const pageSize = ref<PageSize>(DEFAULT_PAGE_SIZE)
 
 const loadingFollows = ref(true)
 const loadingRatios = ref(true)
+const refreshingAll = ref(false)
 const probingSiteId = ref<string | null>(null)
 
 // Dialog state (弹窗状态)
@@ -63,6 +84,10 @@ const preserveAddState = ref(false)
 const returnToAddOnChannelsClose = ref(false)
 const channelsDialogOpen = ref(false)
 const channelsInitialExpand = ref(false)
+const alertsDialogOpen = ref(false)
+const alertsInitialSiteId = ref<string | null>(null)
+const probesSiteId = ref<string | null>(null)
+const accountDialogOpen = ref(false)
 const editingSiteId = ref<string | null>(null)
 const historyTarget = ref<RatioHistoryTarget | null>(null)
 const deletingSite = ref<FollowedSiteItem | null>(null)
@@ -73,6 +98,7 @@ let ratiosSeq = 0
 
 const selectedSite = computed(() => sites.value.find((s) => s.id === selectedSiteId.value) ?? null)
 const editingSite = computed(() => sites.value.find((s) => s.id === editingSiteId.value) ?? null)
+const probesSite = computed(() => sites.value.find((s) => s.id === probesSiteId.value) ?? null)
 const effectiveLastProbeAt = computed(() => ratiosLastProbeAt.value || followsLastProbeAt.value)
 const accountDisplay = computed(() => auth.user?.nickname || auth.user?.email || '')
 const accountInitial = computed(() => {
@@ -81,40 +107,8 @@ const accountInitial = computed(() => {
 })
 
 // Aggregate global KPI metrics across all watched sites independently of table filters
-// (跨全站汇总顶部 4 张 KPI 指标，不受表格筛选或搜索词影响)
-const globalKpi = computed(() => {
-  let totalGroups = 0
-  let changed = 0
-  let up = 0
-  let down = 0
-  let missing = 0
-  let exceededOrMissing = 0
-
-  for (const site of sites.value) {
-    for (const g of site.followed_groups) {
-      totalGroups++
-      const isMissing = g.status === GroupStatus.Missing
-      if (isMissing) {
-        missing++
-        changed++
-      } else if (g.direction === RatioDirection.Up) {
-        up++
-        changed++
-      } else if (g.direction === RatioDirection.Down) {
-        down++
-        changed++
-      } else if (g.threshold_exceeded) {
-        changed++
-      }
-
-      if (isMissing || g.threshold_exceeded) {
-        exceededOrMissing++
-      }
-    }
-  }
-
-  return { totalGroups, changed, up, down, missing, exceededOrMissing }
-})
+// (跨全站汇总顶部 KPI 指标，不受表格筛选或搜索词影响)
+const globalKpi = computed(() => computeGlobalKpi(sites.value))
 
 // Summarize active channel kinds (e.g. WeCom · Telegram) for the fourth KPI card (动态拼接已启用渠道类型摘要)
 const enabledChannelSummary = computed(() => {
@@ -165,6 +159,8 @@ async function loadRatios() {
       site_id: selectedSiteId.value ?? undefined,
       filter: selectedFilter.value,
       q: searchQuery.value.trim() || undefined,
+      sort_by: sortBy.value,
+      sort_dir: sortDir.value,
       page: currentPage.value,
       page_size: pageSize.value,
     })
@@ -203,6 +199,17 @@ async function refreshWorkspace() {
   await Promise.all([loadFollows(), loadRatios()])
 }
 
+async function handleGlobalRefresh() {
+  if (refreshingAll.value) return
+  refreshingAll.value = true
+  try {
+    await Promise.all([loadFollows(), loadRatios(), loadChannels()])
+    toast.success(t('monitor.page.refreshedToast'))
+  } finally {
+    refreshingAll.value = false
+  }
+}
+
 function consumePrefillFromRoute() {
   const prefill = extractSitePrefill(route.query)
   if (!prefill) return
@@ -237,10 +244,86 @@ function handleSelectSite(siteId: string | null) {
 }
 
 function handleSelectFilter(filter: RatioFilter) {
+  errorOnlyView.value = false
   if (selectedFilter.value === filter) return
   selectedFilter.value = filter
   currentPage.value = 1
   void loadRatios()
+}
+
+function handleSortChange(nextBy: RatioSortBy, nextDir: SortDir) {
+  if (sortBy.value === nextBy && sortDir.value === nextDir) return
+  sortBy.value = nextBy
+  sortDir.value = nextDir
+  currentPage.value = 1
+  void loadRatios()
+}
+
+function handleErrorOnlyViewChange(enabled: boolean) {
+  const { next, shouldReloadRatios } = transitionErrorOnlyView(
+    {
+      selectedSiteId: selectedSiteId.value,
+      selectedFilter: selectedFilter.value,
+      currentPage: currentPage.value,
+      errorOnlyView: errorOnlyView.value,
+    },
+    enabled,
+  )
+  errorOnlyView.value = next.errorOnlyView
+  selectedSiteId.value = next.selectedSiteId
+  currentPage.value = next.currentPage
+  if (shouldReloadRatios) {
+    void loadRatios()
+  }
+}
+
+function handleKpiRatioFilter(filter: RatioFilter) {
+  if (sites.value.length === 0) return
+  const { next, shouldReloadRatios } = transitionKpiRatioFilter(
+    {
+      selectedSiteId: selectedSiteId.value,
+      selectedFilter: selectedFilter.value,
+      currentPage: currentPage.value,
+      errorOnlyView: errorOnlyView.value,
+    },
+    filter,
+  )
+  errorOnlyView.value = next.errorOnlyView
+  selectedSiteId.value = next.selectedSiteId
+  selectedFilter.value = next.selectedFilter
+  currentPage.value = next.currentPage
+  if (shouldReloadRatios) {
+    void loadRatios()
+  }
+}
+
+function handleKpiErrorSites() {
+  if (sites.value.length === 0) return
+  const { next, shouldReloadRatios } = transitionErrorOnlyView(
+    {
+      selectedSiteId: selectedSiteId.value,
+      selectedFilter: selectedFilter.value,
+      currentPage: currentPage.value,
+      errorOnlyView: errorOnlyView.value,
+    },
+    !errorOnlyView.value,
+    true,
+  )
+  errorOnlyView.value = next.errorOnlyView
+  selectedSiteId.value = next.selectedSiteId
+  currentPage.value = next.currentPage
+  if (shouldReloadRatios) {
+    void loadRatios()
+  }
+}
+
+function openAlertsDialog(siteId: string | null = null) {
+  alertsInitialSiteId.value = siteId
+  alertsDialogOpen.value = true
+}
+
+function openProbesDialog(site: FollowedSiteItem) {
+  probesSiteId.value = site.id
 }
 
 function handleSearchChange(query: string) {
@@ -343,6 +426,7 @@ async function handleSiteDeleted(siteId: string) {
     currentPage.value = 1
   }
   if (editingSiteId.value === siteId) editingSiteId.value = null
+  if (probesSiteId.value === siteId) probesSiteId.value = null
   if (historyTarget.value?.site_id === siteId) historyTarget.value = null
   await refreshWorkspace()
 }
@@ -485,6 +569,18 @@ async function confirmDeleteSite() {
 
         <!-- Header Right Actions -->
         <div class="flex shrink-0 items-center gap-1 sm:gap-2">
+          <!-- Alert History Entry -->
+          <button
+            type="button"
+            class="hidden min-h-9 cursor-pointer items-center gap-1.5 rounded-full border border-line-strong bg-surface px-2.5 text-sm font-semibold whitespace-nowrap text-ink transition-colors hover:border-line-hover hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none sm:inline-flex sm:px-3"
+            :aria-label="t('monitor.page.alertsHistoryAria')"
+            :title="t('monitor.page.alertsHistory')"
+            @click="openAlertsDialog(selectedSiteId)"
+          >
+            <BellRing class="size-4 shrink-0 text-muted" aria-hidden="true" />
+            <span class="hidden md:inline">{{ t('monitor.page.alertsHistory') }}</span>
+          </button>
+
           <button
             type="button"
             class="hidden min-h-9 cursor-pointer items-center gap-1.5 rounded-full border border-line-strong bg-surface px-2.5 text-sm font-semibold whitespace-nowrap text-ink transition-colors hover:border-line-hover hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none sm:inline-flex sm:px-3.5"
@@ -513,19 +609,24 @@ async function confirmDeleteSite() {
             </span>
           </button>
 
-          <span
+          <!-- Clickable Account Pill (opens AccountDialog on desktop & mobile) -->
+          <button
             v-if="accountDisplay"
-            class="hidden min-h-9 max-w-44 items-center gap-2 rounded-full border border-line bg-surface-subtle pr-3 pl-2 text-sm font-medium text-ink-secondary lg:inline-flex"
-            :title="auth.user?.email"
+            type="button"
+            class="inline-flex min-h-10 max-w-48 cursor-pointer items-center gap-2 rounded-full border border-line bg-surface-subtle p-1 text-sm font-medium text-ink-secondary transition-colors hover:border-line-strong hover:bg-surface-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none sm:min-h-9 lg:pr-3 lg:pl-1.5"
+            :title="t('monitor.page.accountSettingsTitle', { account: auth.user?.email || accountDisplay })"
+            :aria-label="t('monitor.page.accountSettingsAria')"
+            @click="accountDialogOpen = true"
           >
             <span
-              class="grid size-6 shrink-0 place-items-center rounded-full border border-primary-border bg-primary-soft text-sm font-bold text-primary-active"
+              class="grid size-7 shrink-0 place-items-center rounded-full border border-primary-border bg-primary-soft text-sm font-bold text-primary-active sm:size-6"
               aria-hidden="true"
             >
               {{ accountInitial }}
             </span>
-            <span class="truncate">{{ accountDisplay }}</span>
-          </span>
+            <span class="hidden truncate lg:inline">{{ accountDisplay }}</span>
+            <Settings class="hidden size-3.5 shrink-0 text-muted lg:inline" aria-hidden="true" />
+          </button>
 
           <div class="flex items-center gap-0.5">
             <LangSwitch />
@@ -583,7 +684,16 @@ async function confirmDeleteSite() {
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
-          <!-- Mobile-only Alert Channels entry (< 640px) so users can reach channel setup without crowding top header -->
+          <!-- Mobile-only Alert History & Channels entries (< 640px) -->
+          <button
+            type="button"
+            class="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full border border-line-strong bg-surface px-3 text-sm font-semibold whitespace-nowrap text-ink transition-colors hover:border-line-hover hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none sm:hidden"
+            @click="openAlertsDialog(selectedSiteId)"
+          >
+            <BellRing class="size-4 shrink-0 text-muted" aria-hidden="true" />
+            <span>{{ t('monitor.page.alertsHistory') }}</span>
+          </button>
+
           <button
             type="button"
             class="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-full border border-line-strong bg-surface px-3.5 text-sm font-semibold whitespace-nowrap text-ink transition-colors hover:border-line-hover hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none sm:hidden"
@@ -609,6 +719,22 @@ async function confirmDeleteSite() {
             </span>
           </button>
 
+          <!-- Global Workspace Refresh Button -->
+          <button
+            type="button"
+            class="btn btn-secondary btn-sm rounded-full"
+            :disabled="refreshingAll"
+            :aria-label="t('monitor.page.refreshAllAria')"
+            @click="handleGlobalRefresh"
+          >
+            <RefreshCw
+              class="size-4 shrink-0"
+              :class="{ 'animate-spin': refreshingAll }"
+              aria-hidden="true"
+            />
+            <span>{{ refreshingAll ? t('monitor.page.refreshingAll') : t('monitor.page.refreshAll') }}</span>
+          </button>
+
           <div
             class="inline-flex min-h-10 items-center gap-2 rounded-full border border-line bg-surface px-3.5 text-sm font-medium text-ink-secondary sm:min-h-9"
           >
@@ -618,24 +744,31 @@ async function confirmDeleteSite() {
         </div>
       </div>
 
-      <!-- Unified 4-Column Divided KPI Strip -->
+      <!-- Unified 6-Card Interactive KPI Strip (2 cols mobile / 3 cols tablet / 6 cols desktop) -->
       <section
-        class="card mb-4 grid grid-cols-2 overflow-hidden lg:grid-cols-4"
+        class="card mb-4 grid grid-cols-2 overflow-hidden sm:grid-cols-3 lg:grid-cols-6"
         :aria-label="t('monitor.kpi.ariaLabel')"
       >
-        <!-- KPI 1: Watched Sites -->
-        <div
-          class="flex flex-col justify-between gap-2 border-r border-b border-line px-5 py-3.5 lg:border-b-0"
+        <!-- KPI 1: Watched Sites / All -->
+        <button
+          type="button"
+          class="flex cursor-pointer flex-col justify-between gap-2 border-r border-b border-line px-4 py-3.5 text-left transition-colors hover:bg-primary-tint focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none focus-visible:ring-inset lg:border-b-0"
+          :class="{
+            'bg-primary-tint ring-2 ring-primary ring-inset':
+              sites.length > 0 && !errorOnlyView && selectedFilter === RatioFilter.All,
+          }"
+          :aria-pressed="sites.length > 0 && !errorOnlyView && selectedFilter === RatioFilter.All"
+          @click="handleKpiRatioFilter(RatioFilter.All)"
         >
-          <div class="flex items-center justify-between gap-2 text-sm font-semibold text-muted">
-            <span>{{ t('monitor.kpi.sitesTitle') }}</span>
+          <div class="flex w-full items-center justify-between gap-1.5 text-sm font-semibold text-muted">
+            <span class="truncate">{{ t('monitor.kpi.sitesTitle') }}</span>
             <Globe class="size-4 shrink-0" aria-hidden="true" />
           </div>
-          <div class="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
+          <div class="flex w-full flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
             <span class="text-2xl leading-tight font-bold tracking-tight text-ink tabular-nums">
               {{ sites.length }}
             </span>
-            <span class="text-sm text-muted tabular-nums">
+            <span class="truncate text-sm text-muted tabular-nums">
               {{
                 sites.length > 0
                   ? t('monitor.kpi.groupsCount', { count: globalKpi.totalGroups }, globalKpi.totalGroups)
@@ -643,70 +776,128 @@ async function confirmDeleteSite() {
               }}
             </span>
           </div>
-        </div>
+        </button>
 
         <!-- KPI 2: Moved Today -->
-        <div
-          class="flex flex-col justify-between gap-2 border-b border-line px-5 py-3.5 lg:border-r lg:border-b-0"
+        <button
+          type="button"
+          class="flex cursor-pointer flex-col justify-between gap-2 border-b border-line px-4 py-3.5 text-left transition-colors hover:bg-primary-tint focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none focus-visible:ring-inset sm:border-r lg:border-b-0"
+          :class="{
+            'bg-primary-tint ring-2 ring-primary ring-inset':
+              sites.length > 0 && !errorOnlyView && selectedFilter === RatioFilter.Changed,
+          }"
+          :aria-pressed="sites.length > 0 && !errorOnlyView && selectedFilter === RatioFilter.Changed"
+          @click="handleKpiRatioFilter(RatioFilter.Changed)"
         >
-          <div class="flex items-center justify-between gap-2 text-sm font-semibold text-muted">
-            <span>{{ t('monitor.kpi.changedTitle') }}</span>
+          <div class="flex w-full items-center justify-between gap-1.5 text-sm font-semibold text-muted">
+            <span class="truncate">{{ t('monitor.kpi.changedTitle') }}</span>
             <Activity class="size-4 shrink-0" aria-hidden="true" />
           </div>
-          <div class="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
+          <div class="flex w-full flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
             <span class="text-2xl leading-tight font-bold tracking-tight text-primary-active tabular-nums">
               {{ globalKpi.changed }}
             </span>
-            <span class="text-sm text-muted tabular-nums">
-              {{
-                globalKpi.missing > 0
-                  ? t('monitor.kpi.changedBreakdownMissing', {
-                      up: globalKpi.up,
-                      down: globalKpi.down,
-                      missing: globalKpi.missing,
-                    })
-                  : t('monitor.kpi.changedBreakdown', {
-                      up: globalKpi.up,
-                      down: globalKpi.down,
-                    })
-              }}
+            <span class="truncate text-sm text-muted tabular-nums">
+              {{ t('monitor.kpi.changedBreakdown', { up: globalKpi.up, down: globalKpi.down }) }}
             </span>
           </div>
-        </div>
+        </button>
 
-        <!-- KPI 3: Over Cap or Missing -->
-        <div class="flex flex-col justify-between gap-2 border-r border-line px-5 py-3.5">
-          <div class="flex items-center justify-between gap-2 text-sm font-semibold text-muted">
-            <span>{{ t('monitor.kpi.alertTitle') }}</span>
-            <AlertTriangle class="size-4 shrink-0" aria-hidden="true" />
-          </div>
-          <div class="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
-            <span
-              class="text-2xl leading-tight font-bold tracking-tight tabular-nums"
-              :class="globalKpi.exceededOrMissing > 0 ? 'text-danger-ink' : 'text-ink'"
-            >
-              {{ globalKpi.exceededOrMissing }}
-            </span>
-            <span class="text-sm text-muted">
-              {{
-                globalKpi.exceededOrMissing > 0 ? t('monitor.kpi.needReview') : t('monitor.kpi.allHealthy')
-              }}
-            </span>
-          </div>
-        </div>
-
-        <!-- KPI 4: Alert Channels (clickable cell) -->
+        <!-- KPI 3: Over Cap -->
         <button
           type="button"
-          class="flex cursor-pointer flex-col justify-between gap-2 px-5 py-3.5 text-left transition-colors hover:bg-primary-tint focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none focus-visible:ring-inset"
+          class="flex cursor-pointer flex-col justify-between gap-2 border-r border-b border-line px-4 py-3.5 text-left transition-colors hover:bg-primary-tint focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none focus-visible:ring-inset sm:border-r-0 lg:border-r lg:border-b-0"
+          :class="{
+            'bg-primary-tint ring-2 ring-primary ring-inset':
+              sites.length > 0 && !errorOnlyView && selectedFilter === RatioFilter.Exceeded,
+          }"
+          :aria-pressed="sites.length > 0 && !errorOnlyView && selectedFilter === RatioFilter.Exceeded"
+          @click="handleKpiRatioFilter(RatioFilter.Exceeded)"
+        >
+          <div class="flex w-full items-center justify-between gap-1.5 text-sm font-semibold text-muted">
+            <span class="truncate">{{ t('monitor.kpi.exceededTitle') }}</span>
+            <AlertOctagon class="size-4 shrink-0" aria-hidden="true" />
+          </div>
+          <div class="flex w-full flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+            <span
+              class="text-2xl leading-tight font-bold tracking-tight tabular-nums"
+              :class="globalKpi.exceeded > 0 ? 'text-danger-ink' : 'text-ink'"
+            >
+              {{ globalKpi.exceeded }}
+            </span>
+            <span class="truncate text-sm text-muted">
+              {{ globalKpi.exceeded > 0 ? t('monitor.kpi.needReview') : t('monitor.kpi.allHealthy') }}
+            </span>
+          </div>
+        </button>
+
+        <!-- KPI 4: Missing / Delisted -->
+        <button
+          type="button"
+          class="flex cursor-pointer flex-col justify-between gap-2 border-b border-line px-4 py-3.5 text-left transition-colors hover:bg-primary-tint focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none focus-visible:ring-inset sm:border-r sm:border-b-0"
+          :class="{
+            'bg-primary-tint ring-2 ring-primary ring-inset':
+              sites.length > 0 && !errorOnlyView && selectedFilter === RatioFilter.Missing,
+          }"
+          :aria-pressed="sites.length > 0 && !errorOnlyView && selectedFilter === RatioFilter.Missing"
+          @click="handleKpiRatioFilter(RatioFilter.Missing)"
+        >
+          <div class="flex w-full items-center justify-between gap-1.5 text-sm font-semibold text-muted">
+            <span class="truncate">{{ t('monitor.kpi.missingTitle') }}</span>
+            <AlertTriangle class="size-4 shrink-0" aria-hidden="true" />
+          </div>
+          <div class="flex w-full flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+            <span
+              class="text-2xl leading-tight font-bold tracking-tight tabular-nums"
+              :class="globalKpi.missing > 0 ? 'text-warning-ink' : 'text-ink'"
+            >
+              {{ globalKpi.missing }}
+            </span>
+            <span class="truncate text-sm text-muted">
+              {{ globalKpi.missing > 0 ? t('monitor.kpi.needReview') : t('monitor.kpi.allHealthy') }}
+            </span>
+          </div>
+        </button>
+
+        <!-- KPI 5: Error Sites -->
+        <button
+          type="button"
+          class="flex cursor-pointer flex-col justify-between gap-2 border-r border-line px-4 py-3.5 text-left transition-colors hover:bg-primary-tint focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none focus-visible:ring-inset"
+          :class="{
+            'bg-danger-soft/65 ring-2 ring-danger ring-inset': sites.length > 0 && errorOnlyView,
+          }"
+          :aria-pressed="sites.length > 0 && errorOnlyView"
+          @click="handleKpiErrorSites"
+        >
+          <div class="flex w-full items-center justify-between gap-1.5 text-sm font-semibold text-muted">
+            <span class="truncate">{{ t('monitor.kpi.errorSitesTitle') }}</span>
+            <WifiOff class="size-4 shrink-0" aria-hidden="true" />
+          </div>
+          <div class="flex w-full flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+            <span
+              class="text-2xl leading-tight font-bold tracking-tight tabular-nums"
+              :class="globalKpi.errorSites > 0 ? 'text-danger-ink' : 'text-ink'"
+            >
+              {{ globalKpi.errorSites }}
+            </span>
+            <span class="truncate text-sm text-muted">
+              {{ globalKpi.errorSites > 0 ? t('monitor.kpi.checkProbes') : t('monitor.kpi.allHealthy') }}
+            </span>
+          </div>
+        </button>
+
+        <!-- KPI 6: Alert Channels (opens ChannelsDialog) -->
+        <button
+          type="button"
+          class="flex cursor-pointer flex-col justify-between gap-2 px-4 py-3.5 text-left transition-colors hover:bg-primary-tint focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none focus-visible:ring-inset"
           :aria-label="t('monitor.kpi.channelsCardAria', { n: enabledChannelCount })"
           @click="openChannelsDialog(false)"
         >
-          <div class="flex w-full items-center justify-between gap-2 text-sm font-semibold text-muted">
-            <span>{{ t('monitor.kpi.channelsTitle') }}</span>
+          <div class="flex w-full items-center justify-between gap-1.5 text-sm font-semibold text-muted">
+            <span class="truncate">{{ t('monitor.kpi.channelsTitle') }}</span>
             <Bell class="size-4 shrink-0" aria-hidden="true" />
           </div>
-          <div class="flex w-full flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
+          <div class="flex w-full flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
             <span
               class="text-2xl leading-tight font-bold tracking-tight tabular-nums"
               :class="enabledChannelCount > 0 ? 'text-success-ink' : 'text-ink'"
@@ -821,6 +1012,9 @@ async function confirmDeleteSite() {
         :yesterday-date="yesterdayDate"
         :last-probe-at="effectiveLastProbeAt"
         :filter="selectedFilter"
+        :sort-by="sortBy"
+        :sort-dir="sortDir"
+        :error-only-view="errorOnlyView"
         :selected-site="selectedSite"
         :loading="loadingRatios"
         :probing-site-id="probingSiteId"
@@ -828,11 +1022,15 @@ async function confirmDeleteSite() {
         @update:search-query="handleSearchChange"
         @update:page="handlePageChange"
         @update:page-size="handlePageSizeChange"
+        @update:sort="handleSortChange"
+        @update:error-only-view="handleErrorOnlyViewChange"
         @select-site="handleSelectSite"
         @edit-site="editingSiteId = $event"
         @probe-site="handleProbeSite"
         @delete-site="deletingSite = $event"
         @open-history="openHistoryDialog"
+        @open-probes="openProbesDialog"
+        @open-alerts="openAlertsDialog"
         @open-add="openAddDialog(false)"
       />
     </main>
@@ -927,6 +1125,17 @@ async function confirmDeleteSite() {
     />
 
     <RatioHistoryDialog :open="!!historyTarget" :target="historyTarget" @close="historyTarget = null" />
+
+    <AlertHistoryDialog
+      :open="alertsDialogOpen"
+      :sites="sites"
+      :initial-site-id="alertsInitialSiteId"
+      @close="alertsDialogOpen = false"
+    />
+
+    <ProbeLogsDialog :open="!!probesSite" :site="probesSite" @close="probesSiteId = null" />
+
+    <AccountDialog :open="accountDialogOpen" @close="accountDialogOpen = false" />
 
     <ConfirmDialog
       :open="!!deletingSite"

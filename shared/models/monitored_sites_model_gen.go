@@ -26,20 +26,25 @@ type (
 	}
 
 	MonitoredSites struct {
-		Id               string              `gorm:"primaryKey;default:uuid_generate_v4();comment:监控站点ID"`
-		UserId           string              `gorm:"index;default:'';not null;comment:所属用户ID"`
-		SiteKey          string              `gorm:"uniqueIndex;not null;comment:站点唯一键 user_id|host|ratio_path"`
-		Host             string              `gorm:"index;not null;comment:规范化域名或域名端口"`
-		Protocol         domain.SiteProtocol `gorm:"not null;comment:站点协议 10 sub2api / 20 newapi"`
-		ProxyMode        domain.ProxyMode    `gorm:"default:10;not null;comment:出站代理模式 10 跟随全局 / 20 强制代理 / 30 强制直连"`
-		RatioPath        string              `gorm:"not null;comment:倍率接口相对路径"`
-		ChannelIds       string              `gorm:"type:jsonb;default:'[]';not null;comment:绑定的报警渠道ID列表"`
-		Status           domain.SiteStatus   `gorm:"not null;comment:站点状态 10 正常 / 20 异常"`
-		FailStreak       int                 `gorm:"default:0;not null;comment:连续探测失败次数"`
-		LastOkAt         *time.Time          `gorm:"comment:最近一次探测成功时间"`
-		LastProbeAt      *time.Time          `gorm:"comment:最近一次探测时间"`
-		LastError        string              `gorm:"default:'';not null;comment:最近一次探测失败脱敏摘要"`
-		LatestGroupsJson string              `gorm:"type:jsonb;default:'[]';not null;comment:最近一次探测到的全部分组快照"`
+		Id                 string              `gorm:"primaryKey;default:uuid_generate_v4();comment:监控站点ID"`
+		UserId             string              `gorm:"index;default:'';not null;comment:所属用户ID"`
+		SiteKey            string              `gorm:"uniqueIndex;not null;comment:站点唯一键 user_id|host|ratio_path"`
+		Host               string              `gorm:"index;not null;comment:规范化域名或域名端口"`
+		Protocol           domain.SiteProtocol `gorm:"not null;comment:站点协议 10 sub2api / 20 newapi"`
+		ProxyMode          domain.ProxyMode    `gorm:"default:10;not null;comment:出站代理模式 10 跟随全局 / 20 强制代理 / 30 强制直连"`
+		RatioPath          string              `gorm:"not null;comment:倍率接口相对路径"`
+		ChannelIds         string              `gorm:"type:jsonb;default:'[]';not null;comment:绑定的报警渠道ID列表"`
+		Remark             string              `gorm:"default:'';not null;comment:站点备注名"`
+		Muted              bool                `gorm:"default:false;not null;comment:站点静音开关，开启后事件仍落库但不外发"`
+		NotifyOnlyIncrease bool                `gorm:"default:false;not null;comment:仅涨价通知开关，仅过滤倍率下调事件"`
+		MinDeltaBps        int64               `gorm:"default:0;not null;comment:最小波动幅度门槛万分比，0表示不过滤"`
+		AggregateAlerts    bool                `gorm:"default:true;not null;comment:单站同轮多条告警聚合推送开关"`
+		Status             domain.SiteStatus   `gorm:"not null;comment:站点状态 10 正常 / 20 异常"`
+		FailStreak         int                 `gorm:"default:0;not null;comment:连续探测失败次数"`
+		LastOkAt           *time.Time          `gorm:"comment:最近一次探测成功时间"`
+		LastProbeAt        *time.Time          `gorm:"comment:最近一次探测时间"`
+		LastError          string              `gorm:"default:'';not null;comment:最近一次探测失败脱敏摘要"`
+		LatestGroupsJson   string              `gorm:"type:jsonb;default:'[]';not null;comment:最近一次探测到的全部分组快照"`
 
 		CreatedAt time.Time `gorm:"index"`
 		UpdatedAt time.Time
